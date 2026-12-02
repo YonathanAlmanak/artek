@@ -25,6 +25,11 @@ FORBIDDEN_PAYLOAD_KEYS = frozenset(
         "email",
         "phone",
         "password",
+        "original_storage_key",
+        "storage_backend",
+        "thumbnail_storage_key",
+        "optimized_storage_key",
+        "raw_text",
     }
 )
 

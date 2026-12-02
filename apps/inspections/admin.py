@@ -3,8 +3,10 @@
 from django.contrib import admin
 
 from apps.inspections.models import (
+    Capture,
     InspectionPoint,
     InspectionTemplate,
+    MediaAsset,
     Observation,
     SyncOperationReceipt,
     Visit,
@@ -145,3 +147,50 @@ class SyncOperationReceiptAdmin(AppendOnlyAdminMixin, admin.ModelAdmin):
         "created_at",
         "updated_at",
     )
+
+
+@admin.register(Capture)
+class CaptureAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "property",
+        "visit",
+        "capture_kind",
+        "status",
+        "visibility",
+        "captured_by",
+        "client_captured_at",
+    )
+    list_filter = ("capture_kind", "status", "visibility")
+    search_fields = ("property__reference_code", "visit__visit_code")
+    readonly_fields = ("created_at", "updated_at")
+
+
+@admin.register(MediaAsset)
+class MediaAssetAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "property",
+        "capture",
+        "media_kind",
+        "upload_status",
+        "visibility",
+        "file_size_bytes",
+        "sort_order",
+        "client_captured_at",
+    )
+    list_filter = ("media_kind", "upload_status", "visibility", "storage_backend")
+    search_fields = ("original_filename", "sha256", "property__reference_code")
+    readonly_fields = (
+        "original_storage_key",
+        "storage_backend",
+        "sha256",
+        "file_size_bytes",
+        "upload_status",
+        "created_at",
+        "updated_at",
+    )
+
+    def has_delete_permission(self, request, obj=None):
+        """La suppression d'un MediaAsset passe exclusivement par delete_media_asset()."""
+        return False

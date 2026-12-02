@@ -879,3 +879,524 @@ class SyncOperationReceipt(TimeStampedModel):
         raise ImmutableInspectionAuditError(
             "SyncOperationReceipt est immuable : impossible de supprimer un reçu existant."
         )
+
+
+class CaptureKind(models.TextChoices):
+    PHOTO = "PHOTO", "Photo"
+    AUDIO = "AUDIO", "Audio"
+    VIDEO = "VIDEO", "Vidéo"
+    TEXT = "TEXT", "Texte / Dictée"
+    MIXED = "MIXED", "Séquence mixte"
+
+
+class CaptureStatus(models.TextChoices):
+    OPEN = "OPEN", "Libre (à trier)"
+    CONTEXTUALIZED = "CONTEXTUALIZED", "Contextualisée"
+    LINKED = "LINKED", "Rattachée à une observation"
+    ARCHIVED = "ARCHIVED", "Archivée"
+
+
+class MediaKind(models.TextChoices):
+    PHOTO = "PHOTO", "Photo"
+    AUDIO = "AUDIO", "Audio"
+    VIDEO = "VIDEO", "Vidéo"
+
+
+class MediaUploadStatus(models.TextChoices):
+    INITIATED = "INITIATED", "Initialisé"
+    UPLOADING = "UPLOADING", "Transfert en cours"
+    UPLOADED_VERIFIED = "UPLOADED_VERIFIED", "Vérifié et archivé"
+    FAILED = "FAILED", "Échoué"
+
+
+class Capture(TimeStampedModel):
+    """
+    Séquence de capture terrain brute (photo simple/rafale, audio, vidéo, texte ou mixte).
+
+    - Visibilité par défaut strictement INTERNAL_ONLY.
+    - Toutes les clés étrangères utilisent on_delete=PROTECT (zéro perte en cascade).
+    - Note architecturale : les invariants inter-propriété, inter-version de grille et de
+      verrouillage de visite (Option B) sont contrôlés dans validate_integrity()/save() et les
+      services ; les contraintes PostgreSQL couvrent PROTECT, client_sync_id unique partiel et
+      revision >= 1.
+    """
+
+    property = models.ForeignKey(
+        "properties.Property",
+        on_delete=models.PROTECT,
+        related_name="captures",
+        verbose_name="Propriété",
+    )
+    visit = models.ForeignKey(
+        Visit,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="captures",
+        verbose_name="Visite",
+    )
+    building = models.ForeignKey(
+        "properties.Building",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="captures",
+        verbose_name="Bâtiment",
+    )
+    space = models.ForeignKey(
+        "properties.Space",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="captures",
+        verbose_name="Espace",
+    )
+    component = models.ForeignKey(
+        "properties.Component",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="captures",
+        verbose_name="Composante",
+    )
+    equipment = models.ForeignKey(
+        "properties.Equipment",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="captures",
+        verbose_name="Équipement",
+    )
+    inspection_point = models.ForeignKey(
+        InspectionPoint,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="captures",
+        verbose_name="Point de grille",
+    )
+    observation = models.ForeignKey(
+        Observation,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="captures",
+        verbose_name="Observation",
+    )
+    captured_by = models.ForeignKey(
+        "accounts.User",
+        on_delete=models.PROTECT,
+        related_name="captures",
+        verbose_name="Capturé par",
+    )
+    capture_kind = models.CharField(
+        max_length=15,
+        choices=CaptureKind.choices,
+        default=CaptureKind.PHOTO,
+        verbose_name="Type de capture",
+    )
+    status = models.CharField(
+        max_length=20,
+        choices=CaptureStatus.choices,
+        default=CaptureStatus.OPEN,
+        verbose_name="Statut",
+    )
+    raw_text = models.TextField(blank=True, verbose_name="Note terrain brute (Confidentiel)")
+    visibility = models.CharField(
+        max_length=25,
+        choices=VisibilityLevel.choices,
+        default=VisibilityLevel.INTERNAL_ONLY,
+        verbose_name="Visibilité",
+    )
+    client_captured_at = models.DateTimeField(
+        default=timezone.now, verbose_name="Horodatage capture client"
+    )
+    client_sync_id = models.UUIDField(
+        null=True, blank=True, verbose_name="ID synchro client"
+    )
+    revision = models.PositiveIntegerField(default=1, verbose_name="Révision")
+
+    class Meta:
+        verbose_name = "Capture terrain"
+        verbose_name_plural = "Captures terrain"
+        ordering = ["-client_captured_at", "-created_at"]
+        indexes = [
+            models.Index(
+                fields=["property", "visit", "-client_captured_at"],
+                name="cap_prop_visit_time_idx",
+            ),
+            models.Index(
+                fields=["property", "status", "-client_captured_at"],
+                name="cap_prop_status_time_idx",
+            ),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["client_sync_id"],
+                condition=Q(client_sync_id__isnull=False),
+                name="uniq_capture_client_sync_id",
+            ),
+            models.CheckConstraint(
+                condition=Q(revision__gte=1),
+                name="capture_revision_gte_1",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"Capture [{self.capture_kind}/{self.status}] {self.id}"
+
+    def validate_integrity(self) -> None:
+        """Valide la cohérence inter-propriété, inter-grille et le verrouillage de visite."""
+        errors: dict[str, list[str]] = {}
+
+        if self.visit_id is not None:
+            if self.visit.property_id != self.property_id:
+                errors.setdefault("visit", []).append(
+                    "La visite sélectionnée n'appartient pas à cette propriété."
+                )
+            if (
+                self.inspection_point_id is not None
+                and self.inspection_point.template_id != self.visit.template_id
+            ):
+                errors.setdefault("inspection_point", []).append(
+                    "Le point d'inspection n'appartient pas à la version de grille de cette visite."
+                )
+
+        if self.building_id is not None and self.building.property_id != self.property_id:
+            errors.setdefault("building", []).append(
+                "Le bâtiment sélectionné n'appartient pas à cette propriété."
+            )
+        if self.space_id is not None:
+            if self.space.property_id != self.property_id:
+                errors.setdefault("space", []).append(
+                    "L'espace sélectionné n'appartient pas à cette propriété."
+                )
+            elif (
+                self.building_id is not None
+                and self.space.building_id is not None
+                and self.space.building_id != self.building_id
+            ):
+                errors.setdefault("space", []).append(
+                    "L'espace sélectionné n'appartient pas au bâtiment indiqué."
+                )
+        if self.component_id is not None and self.component.property_id != self.property_id:
+            errors.setdefault("component", []).append(
+                "La composante sélectionnée n'appartient pas à cette propriété."
+            )
+        if self.equipment_id is not None and self.equipment.property_id != self.property_id:
+            errors.setdefault("equipment", []).append(
+                "L'équipement sélectionné n'appartient pas à cette propriété."
+            )
+        if self.observation_id is not None:
+            if self.observation.property_id != self.property_id:
+                errors.setdefault("observation", []).append(
+                    "L'observation sélectionnée n'appartient pas à cette propriété."
+                )
+            elif (
+                self.visit_id is not None
+                and self.observation.visit_id is not None
+                and self.observation.visit_id != self.visit_id
+            ):
+                errors.setdefault("observation", []).append(
+                    "L'observation sélectionnée appartient à une autre visite."
+                )
+
+        # Verrouillage post-publication / archivage (Option B)
+        locked_statuses = {VisitStatus.VALIDATED_SHARED, VisitStatus.ARCHIVED}
+        if self.visit_id is not None:
+            target_visit_status = (
+                Visit.objects.filter(pk=self.visit_id)
+                .values_list("status", flat=True)
+                .first()
+            )
+            if target_visit_status in locked_statuses:
+                errors.setdefault("visit", []).append(
+                    "Impossible de créer ou modifier une capture sur une visite validée ou archivée."
+                )
+
+        if not self._state.adding:
+            previous_visit_id = (
+                Capture.objects.filter(pk=self.pk)
+                .values_list("visit_id", flat=True)
+                .first()
+            )
+            if previous_visit_id is not None and previous_visit_id != self.visit_id:
+                previous_status = (
+                    Visit.objects.filter(pk=previous_visit_id)
+                    .values_list("status", flat=True)
+                    .first()
+                )
+                if previous_status in locked_statuses:
+                    errors.setdefault("visit", []).append(
+                        "Impossible de détacher ou déplacer une capture d'une visite validée ou archivée."
+                    )
+
+        if errors:
+            raise ValidationError(errors)
+
+    def clean(self) -> None:
+        super().clean()
+        self.validate_integrity()
+
+    def save(self, *args, **kwargs):
+        self.validate_integrity()
+        return super().save(*args, **kwargs)
+
+
+class MediaAssetQuerySet(models.QuerySet):
+    """QuerySet empêchant la suppression en masse non contrôlée de MediaAsset."""
+
+    def delete(self):
+        raise PermissionError(
+            "La suppression directe en masse de MediaAsset est interdite : "
+            "utilisez le service métier contrôlé delete_media_asset()."
+        )
+
+
+class MediaAssetManager(models.Manager.from_queryset(MediaAssetQuerySet)):
+    """Manager dédié aux actifs multimédias."""
+
+
+class MediaAsset(TimeStampedModel):
+    """
+    Métadonnées d'un actif binaire terrain stocké hors PostgreSQL (photo, audio, vidéo).
+
+    - Visibilité par défaut strictement INTERNAL_ONLY (opt-in humain explicite requis).
+    - Une fois upload_status == UPLOADED_VERIFIED, les champs originaux (original_storage_key,
+      storage_backend, sha256, file_size_bytes, upload_status) sont immuables côté Django ET
+      côté PostgreSQL (trigger BEFORE UPDATE trg_mediaasset_verified_original_immutable, qui
+      empêche également d'effacer ou de raccourcir une période retention_until active).
+    - La suppression directe via ORM est interdite, et PostgreSQL applique les triggers
+      BEFORE DELETE (trg_mediaasset_verified_controlled_delete) et BEFORE TRUNCATE
+      (trg_mediaasset_no_truncate). Le Niveau 1 (GUC SET LOCAL + vérification ActivityLog +
+      invariants visite/snapshot/rétention) protège contre les suppressions SQL ordinaires mais
+      ne constitue pas une preuve d'identité contre un rôle SQL disposant déjà de privilèges
+      étendus ; le cloisonnement des rôles PostgreSQL (Niveau 2) est requis en staging/prod.
+    - Les lignes non vérifiées (INITIATED/UPLOADING/FAILED) conservent un traitement distinct
+      côté trigger BEFORE DELETE afin de permettre le futur nettoyage d'uploads avortés (3.3B).
+    """
+
+    property = models.ForeignKey(
+        "properties.Property",
+        on_delete=models.PROTECT,
+        related_name="media_assets",
+        verbose_name="Propriété",
+    )
+    capture = models.ForeignKey(
+        Capture,
+        on_delete=models.PROTECT,
+        related_name="media_assets",
+        verbose_name="Capture",
+    )
+    uploaded_by = models.ForeignKey(
+        "accounts.User",
+        on_delete=models.PROTECT,
+        related_name="uploaded_media_assets",
+        verbose_name="Déposé par",
+    )
+    media_kind = models.CharField(
+        max_length=15,
+        choices=MediaKind.choices,
+        verbose_name="Type de média",
+    )
+    upload_status = models.CharField(
+        max_length=25,
+        choices=MediaUploadStatus.choices,
+        default=MediaUploadStatus.INITIATED,
+        verbose_name="Statut de transfert",
+    )
+    visibility = models.CharField(
+        max_length=25,
+        choices=VisibilityLevel.choices,
+        default=VisibilityLevel.INTERNAL_ONLY,
+        verbose_name="Visibilité",
+    )
+    sort_order = models.PositiveIntegerField(default=0, verbose_name="Ordre d'affichage")
+    original_filename = models.CharField(max_length=255, verbose_name="Nom de fichier original")
+    mime_type = models.CharField(max_length=100, verbose_name="Type MIME validé")
+    file_size_bytes = models.PositiveBigIntegerField(verbose_name="Taille (octets)")
+    sha256 = models.CharField(
+        max_length=64, blank=True, default="", verbose_name="Empreinte SHA-256"
+    )
+    storage_backend = models.CharField(max_length=50, verbose_name="Backend de stockage")
+    original_storage_key = models.CharField(
+        max_length=512, verbose_name="Clé interne stockage original"
+    )
+    thumbnail_storage_key = models.CharField(
+        max_length=512, blank=True, default="", verbose_name="Clé interne miniature"
+    )
+    optimized_storage_key = models.CharField(
+        max_length=512, blank=True, default="", verbose_name="Clé interne version web"
+    )
+    duration_ms = models.PositiveIntegerField(
+        null=True, blank=True, verbose_name="Durée (ms)"
+    )
+    width = models.PositiveIntegerField(null=True, blank=True, verbose_name="Largeur (px)")
+    height = models.PositiveIntegerField(null=True, blank=True, verbose_name="Hauteur (px)")
+    exif_sanitized = models.BooleanField(default=False, verbose_name="EXIF nettoyé (dérivés)")
+    retention_until = models.DateTimeField(
+        null=True, blank=True, verbose_name="Rétention minimale jusqu'au"
+    )
+    client_captured_at = models.DateTimeField(
+        default=timezone.now, verbose_name="Horodatage capture client"
+    )
+    client_sync_id = models.UUIDField(
+        null=True, blank=True, verbose_name="ID synchro client"
+    )
+    revision = models.PositiveIntegerField(default=1, verbose_name="Révision")
+
+    objects = MediaAssetManager()
+
+    class Meta:
+        verbose_name = "Actif multimédia"
+        verbose_name_plural = "Actifs multimédias"
+        ordering = ["sort_order", "created_at", "id"]
+        indexes = [
+            models.Index(
+                fields=["capture", "sort_order", "created_at"],
+                name="med_cap_sort_time_idx",
+            ),
+            models.Index(
+                fields=["property", "visibility", "-client_captured_at"],
+                name="med_prop_vis_time_idx",
+            ),
+            models.Index(
+                fields=["property", "upload_status"],
+                name="med_prop_status_idx",
+            ),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["client_sync_id"],
+                condition=Q(client_sync_id__isnull=False),
+                name="uniq_mediaasset_client_sync_id",
+            ),
+            models.CheckConstraint(
+                condition=Q(revision__gte=1),
+                name="mediaasset_revision_gte_1",
+            ),
+            models.CheckConstraint(
+                condition=Q(file_size_bytes__gt=0),
+                name="mediaasset_file_size_gt_0",
+            ),
+            models.CheckConstraint(
+                condition=~Q(upload_status=MediaUploadStatus.UPLOADED_VERIFIED)
+                | Q(sha256__regex=r"^[0-9a-f]{64}$"),
+                name="mediaasset_verified_sha256_hex64",
+            ),
+            models.CheckConstraint(
+                condition=~Q(upload_status=MediaUploadStatus.UPLOADED_VERIFIED)
+                | ~Q(original_storage_key=""),
+                name="mediaasset_verified_requires_storage_key",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"MediaAsset [{self.media_kind}/{self.upload_status}] {self.id}"
+
+    def validate_integrity(self) -> None:
+        """Valide la cohérence propriété/capture, le verrouillage de visite et l'immuabilité original."""
+        errors: dict[str, list[str]] = {}
+
+        if self.capture_id is not None and self.capture.property_id != self.property_id:
+            errors.setdefault("capture", []).append(
+                "La capture sélectionnée n'appartient pas à cette propriété."
+            )
+
+        if self.file_size_bytes is None or self.file_size_bytes <= 0:
+            errors.setdefault("file_size_bytes", []).append(
+                "La taille du média doit être strictement positive."
+            )
+
+        if self.upload_status == MediaUploadStatus.UPLOADED_VERIFIED:
+            if not self.original_storage_key:
+                errors.setdefault("original_storage_key", []).append(
+                    "Un média vérifié doit référencer une clé de stockage originale."
+                )
+            if not self.sha256 or len(self.sha256) != 64:
+                errors.setdefault("sha256", []).append(
+                    "Un média vérifié doit porter une empreinte SHA-256 hexadécimale de 64 caractères."
+                )
+
+        # Verrouillage post-publication / archivage (Option B)
+        if self.capture_id is not None and self.capture.visit_id is not None:
+            target_visit_status = (
+                Visit.objects.filter(pk=self.capture.visit_id)
+                .values_list("status", flat=True)
+                .first()
+            )
+            if target_visit_status in {VisitStatus.VALIDATED_SHARED, VisitStatus.ARCHIVED}:
+                errors.setdefault("capture", []).append(
+                    "Impossible d'ajouter ou de modifier un média sur une visite validée ou archivée."
+                )
+
+        if not self._state.adding:
+            persisted = (
+                MediaAsset.objects.filter(pk=self.pk)
+                .values(
+                    "property_id",
+                    "capture_id",
+                    "upload_status",
+                    "original_storage_key",
+                    "storage_backend",
+                    "sha256",
+                    "file_size_bytes",
+                    "retention_until",
+                )
+                .first()
+            )
+            if persisted is not None:
+                if persisted["property_id"] != self.property_id:
+                    errors.setdefault("property", []).append(
+                        "Impossible de transférer un MediaAsset vers une autre propriété."
+                    )
+                if persisted["capture_id"] != self.capture_id:
+                    errors.setdefault("capture", []).append(
+                        "Impossible de déplacer un MediaAsset existant vers une autre capture."
+                    )
+                prev_retention = persisted["retention_until"]
+                if prev_retention is not None and prev_retention > timezone.now():
+                    if self.retention_until is None or self.retention_until < prev_retention:
+                        errors.setdefault("retention_until", []).append(
+                            "Impossible d'effacer ou de raccourcir retention_until avant son expiration."
+                        )
+                if persisted["upload_status"] == MediaUploadStatus.UPLOADED_VERIFIED:
+                    immutable_fields = (
+                        "original_storage_key",
+                        "storage_backend",
+                        "sha256",
+                        "file_size_bytes",
+                        "upload_status",
+                    )
+                    for field_name in immutable_fields:
+                        if getattr(self, field_name) != persisted[field_name]:
+                            errors.setdefault(field_name, []).append(
+                                f"Le champ '{field_name}' est immuable une fois le média vérifié (UPLOADED_VERIFIED)."
+                            )
+
+        if errors:
+            raise ValidationError(errors)
+
+    def clean(self) -> None:
+        super().clean()
+        self.validate_integrity()
+
+    def save(self, *args, **kwargs):
+        self.validate_integrity()
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        if not getattr(self, "_authorized_controlled_delete", False):
+            raise PermissionError(
+                "La suppression directe d'un MediaAsset est interdite : "
+                "utilisez le service métier contrôlé delete_media_asset()."
+            )
+        return super().delete(*args, **kwargs)
+
+    def _delete_from_controlled_service(self):
+        """Point d'entrée interne réservé au service delete_media_asset()."""
+        self._authorized_controlled_delete = True
+        try:
+            return super().delete()
+        finally:
+            self._authorized_controlled_delete = False

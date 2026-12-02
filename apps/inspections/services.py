@@ -22,6 +22,8 @@ from apps.inspections.models import (
     InspectionPoint,
     InspectionPointSection,
     InspectionTemplate,
+    MediaAsset,
+    MediaUploadStatus,
     Observation,
     ObservationSeverity,
     SyncConflictError,
@@ -279,6 +281,61 @@ def compute_visit_completeness(visit: Visit) -> dict[str, Any]:
     }
 
 
+def _build_published_media_assets_payload(visit: Visit) -> list[dict[str, Any]]:
+    """
+    Construit la liste allow-list figée des médias explicitement partageables d'une visite :
+    - Uniquement UPLOADED_VERIFIED + OWNER_VISIBLE / CONTRACTOR_SHARED.
+    - Conserve les UUID stables et l'ordre déterministe.
+    - Exclut strictement toute clé ou chemin interne de stockage (original_storage_key,
+      storage_backend, dérivés, reference_code).
+    """
+    shareable_media = (
+        MediaAsset.objects.select_related("capture", "capture__inspection_point")
+        .filter(
+            property_id=visit.property_id,
+            capture__visit=visit,
+            upload_status=MediaUploadStatus.UPLOADED_VERIFIED,
+            visibility__in=OWNER_SHAREABLE_VISIBILITIES,
+        )
+        .order_by("capture__client_captured_at", "capture__created_at", "sort_order", "created_at", "id")
+    )
+    items: list[dict[str, Any]] = []
+    for asset in shareable_media:
+        items.append(
+            {
+                "id": str(asset.id),
+                "capture_id": str(asset.capture_id),
+                "property_id": str(asset.property_id),
+                "visit_id": str(visit.id),
+                "inspection_point_id": (
+                    str(asset.capture.inspection_point_id)
+                    if asset.capture.inspection_point_id
+                    else None
+                ),
+                "inspection_point_code": (
+                    asset.capture.inspection_point.code
+                    if asset.capture.inspection_point_id
+                    else None
+                ),
+                "observation_id": (
+                    str(asset.capture.observation_id) if asset.capture.observation_id else None
+                ),
+                "media_kind": asset.media_kind,
+                "mime_type": asset.mime_type,
+                "file_size_bytes": asset.file_size_bytes,
+                "sort_order": asset.sort_order,
+                "visibility": asset.visibility,
+                "duration_ms": asset.duration_ms,
+                "width": asset.width,
+                "height": asset.height,
+                "client_captured_at": (
+                    asset.client_captured_at.isoformat() if asset.client_captured_at else None
+                ),
+            }
+        )
+    return items
+
+
 def _build_published_visit_payload(visit: Visit, completeness: dict[str, Any]) -> dict[str, Any]:
     """Construit la projection allow-list autonome d'une visite publiée (zéro note interne)."""
     return {
@@ -299,6 +356,7 @@ def _build_published_visit_payload(visit: Visit, completeness: dict[str, Any]) -
             visit.published_to_owner_at.isoformat() if visit.published_to_owner_at else None
         ),
         "completeness": completeness,
+        "media_assets_payload": _build_published_media_assets_payload(visit),
     }
 
 
