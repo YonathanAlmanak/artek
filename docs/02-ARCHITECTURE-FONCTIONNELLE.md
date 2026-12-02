@@ -200,7 +200,22 @@ Bien que le MVP fonctionne en mode connecté (Django + HTMX), l'architecture de 
 
 ---
 
-## 6. Socle de décisions validées (Phase Conception)
+## 6. Projection Markdown + YAML synchronisée vers Nextcloud *(Souveraineté & Lecture IA)*
+
+Pour concilier la **rigueur transactionnelle/Loi 25 de PostgreSQL** avec l'objectif d'équipe d'une **couche documentaire lisible sans l'application (Obsidian) et exploitable nativement par l'IA**, ARTEC prévoit en Phase 5/6 une projection automatique vers Nextcloud :
+
+1. **Séparation écriture vs projection** :
+   - **PostgreSQL + Services Django** demeurent la **source de vérité transactionnelle** pour toute écriture (humaine **ou IA** via services contrôlés / outils MCP), garantissant permissions anti-IDOR, validation stricte des schémas, `on_delete=PROTECT` et journal `ActivityLog` immuable.
+   - **Nextcloud** reçoit une **projection Markdown + en-tête YAML** générée automatiquement par Django à chaque visite validée ou mise à jour patrimoniale majeure (`00-dossier-propriete.md`, `visites/<date>-<code_visite>.md`, `travaux/<code_intervention>.md`).
+2. **Cloisonnement physique Loi 25 dans Nextcloud** :
+   - Les exports sont strictement séparés en deux arborescences distinctes (`dossier-client/` pour les éléments `OWNER_VISIBLE` et `interne-artefact/` pour les `internal_notes`), afin qu'aucune note confidentielle Artefact ne puisse fuiter dans un dossier ou un contexte IA destiné au propriétaire.
+3. **Intégration IA maîtrisée** :
+   - **En lecture** : un agent IA peut consommer directement les fichiers `.md` normalisés (dans le périmètre de confidentialité autorisé) ou un rendu Markdown produit à la volée par Django.
+   - **En écriture** : l'IA passe toujours par un service Django contrôlé (ex. rédaction d'un brouillon en statut `TO_REVIEW` soumis à validation de l'intendant), jamais par édition brute d'un `.md` sur WebDAV, évitant toute corruption YAML ou perte concurrente.
+
+---
+
+## 7. Socle de décisions validées (Phase Conception)
 
 1. **Architecture Django modulaire avec PostgreSQL** validée.
 2. **Cloisonnement des accès par `PropertyMembership` et permissions serveur** validé.
@@ -208,3 +223,4 @@ Bien que le MVP fonctionne en mode connecté (Django + HTMX), l'architecture de 
 4. **Twenty CRM comme référence commerciale et PII directes**, complété par le registre Loi 25 ci-dessus, validé.
 5. **Mode hors-ligne reporté**, mais préparé structurellement dans les modèles et formulaires (`client_sync_id`, `revision`, granularité atomique).
 6. **Référentiel des 13 modules versionné** : 6 modules actifs dès le MVP + 7 modules documentés pour la vague 2.
+7. **Projection Markdown + YAML synchronisée vers Nextcloud** (Phase 5/6) pour la souveraineté documentaire et la lecture IA, tout en conservant PostgreSQL + Services Django comme garde-fou de toute écriture.

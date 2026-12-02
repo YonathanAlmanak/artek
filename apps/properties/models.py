@@ -291,3 +291,265 @@ class Space(TimeStampedModel):
     def save(self, *args, **kwargs):
         self.validate_cross_property_integrity()
         return super().save(*args, **kwargs)
+
+
+def _validate_building_and_space_ownership(
+    property_id,
+    building: "Building | None",
+    space: "Space | None",
+    errors: dict[str, list[str]],
+) -> None:
+    """Vérifie qu'un bâtiment et/ou un espace appartiennent bien à la même propriété (et au même bâtiment)."""
+    if building is not None and building.property_id != property_id:
+        errors.setdefault("building", []).append(
+            "Le bâtiment sélectionné n'appartient pas à cette propriété."
+        )
+    if space is not None:
+        if space.property_id != property_id:
+            errors.setdefault("space", []).append(
+                "L'espace sélectionné n'appartient pas à cette propriété."
+            )
+        elif building is not None and space.building_id != building.id:
+            errors.setdefault("space", []).append(
+                "L'espace sélectionné n'appartient pas au bâtiment indiqué."
+            )
+
+
+class ComponentCategory(models.TextChoices):
+    ROOFING = "ROOFING", "Toiture"
+    SIDING = "SIDING", "Revêtement extérieur"
+    FOUNDATION = "FOUNDATION", "Fondation"
+    WINDOWS_DOORS = "WINDOWS_DOORS", "Portes et fenêtres"
+    BALCONY_DECK = "BALCONY_DECK", "Balcons et galeries"
+    DRAINAGE = "DRAINAGE", "Drainage du terrain"
+    INSULATION = "INSULATION", "Isolation et ventilation"
+    STRUCTURE = "STRUCTURE", "Structure"
+    PLUMBING_LINES = "PLUMBING_LINES", "Tuyauterie et plomberie"
+    ELECTRICAL_DISTRIBUTION = "ELECTRICAL_DISTRIBUTION", "Distribution électrique"
+
+
+class ComponentConditionStatus(models.TextChoices):
+    GOOD = "GOOD", "Bon état"
+    FAIR = "FAIR", "État satisfaisant"
+    WORN = "WORN", "Usé / À suivre"
+    CRITICAL = "CRITICAL", "Critique"
+    UNKNOWN = "UNKNOWN", "Non évalué"
+
+
+class Component(TimeStampedModel):
+    """Composante physique durable du bâtiment suivie dans le temps."""
+
+    property = models.ForeignKey(
+        Property,
+        on_delete=models.PROTECT,
+        related_name="components",
+        verbose_name="Propriété",
+    )
+    building = models.ForeignKey(
+        Building,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="components",
+        verbose_name="Bâtiment",
+    )
+    space = models.ForeignKey(
+        Space,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="components",
+        verbose_name="Espace",
+    )
+    category = models.CharField(
+        max_length=40,
+        choices=ComponentCategory.choices,
+        verbose_name="Catégorie",
+    )
+    name = models.CharField(max_length=120, verbose_name="Nom de la composante")
+    material_specs = models.CharField(max_length=200, blank=True, verbose_name="Matériau / Spécifications")
+    installed_year = models.PositiveSmallIntegerField(
+        null=True, blank=True, verbose_name="Année de pose / réfection"
+    )
+    expected_lifespan_years = models.PositiveSmallIntegerField(
+        null=True, blank=True, verbose_name="Durée de vie estimée (ans)"
+    )
+    condition_status = models.CharField(
+        max_length=20,
+        choices=ComponentConditionStatus.choices,
+        default=ComponentConditionStatus.UNKNOWN,
+        verbose_name="État courant",
+    )
+    linked_point_code = models.CharField(
+        max_length=16, blank=True, verbose_name="Code grille associé"
+    )
+    is_active = models.BooleanField(default=True, verbose_name="Composante active")
+
+    class Meta:
+        verbose_name = "Composante"
+        verbose_name_plural = "Composantes"
+        ordering = ["category", "name"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(expected_lifespan_years__isnull=True)
+                | Q(expected_lifespan_years__gte=1),
+                name="component_lifespan_gte_1",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.name} ({self.property.reference_code})"
+
+    def validate_cross_property_integrity(self) -> None:
+        errors: dict[str, list[str]] = {}
+        _validate_building_and_space_ownership(
+            self.property_id,
+            self.building if self.building_id is not None else None,
+            self.space if self.space_id is not None else None,
+            errors,
+        )
+        if errors:
+            raise ValidationError(errors)
+
+    def clean(self) -> None:
+        super().clean()
+        self.validate_cross_property_integrity()
+
+    def save(self, *args, **kwargs):
+        self.validate_cross_property_integrity()
+        return super().save(*args, **kwargs)
+
+
+class EquipmentCategory(models.TextChoices):
+    WATER_HEATER = "WATER_HEATER", "Chauffe-eau"
+    SUMP_PUMP = "SUMP_PUMP", "Pompe de puisard"
+    HEATING = "HEATING", "Chauffage principal"
+    HEAT_PUMP = "HEAT_PUMP", "Thermopompe"
+    WOOD_STOVE = "WOOD_STOVE", "Poêle / Foyer au bois"
+    HRV_VENTILATION = "HRV_VENTILATION", "Ventilation / VRC"
+    ELECTRICAL_PANEL = "ELECTRICAL_PANEL", "Panneau électrique"
+    WELL_SYSTEM = "WELL_SYSTEM", "Système de puits"
+    SEPTIC_SYSTEM = "SEPTIC_SYSTEM", "Installation septique"
+    POOL_SPA = "POOL_SPA", "Piscine / Spa"
+    SMOKE_CO_ALARM = "SMOKE_CO_ALARM", "Avertisseurs fumée / CO"
+
+
+class EquipmentStatus(models.TextChoices):
+    OPERATIONAL = "OPERATIONAL", "Opérationnel"
+    WATCH = "WATCH", "À surveiller"
+    FAULTY = "FAULTY", "Défectueux"
+    OUT_OF_SERVICE = "OUT_OF_SERVICE", "Hors service"
+    REPLACED = "REPLACED", "Remplacé"
+
+
+class Equipment(TimeStampedModel):
+    """Système ou appareil technique doté de son propre cycle de vie et d'entretien."""
+
+    property = models.ForeignKey(
+        Property,
+        on_delete=models.PROTECT,
+        related_name="equipments",
+        verbose_name="Propriété",
+    )
+    building = models.ForeignKey(
+        Building,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="equipments",
+        verbose_name="Bâtiment",
+    )
+    space = models.ForeignKey(
+        Space,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="equipments",
+        verbose_name="Espace",
+    )
+    category = models.CharField(
+        max_length=40,
+        choices=EquipmentCategory.choices,
+        verbose_name="Catégorie",
+    )
+    name = models.CharField(max_length=120, verbose_name="Nom de l'équipement")
+    manufacturer = models.CharField(max_length=80, blank=True, verbose_name="Fabricant")
+    model_number = models.CharField(max_length=80, blank=True, verbose_name="Modèle")
+    serial_number = models.CharField(max_length=80, blank=True, verbose_name="Numéro de série")
+    manufactured_date = models.DateField(null=True, blank=True, verbose_name="Date de fabrication")
+    installed_date = models.DateField(null=True, blank=True, verbose_name="Date d'installation")
+    warranty_expires_at = models.DateField(null=True, blank=True, verbose_name="Fin de garantie")
+    maintenance_interval_months = models.PositiveSmallIntegerField(
+        null=True, blank=True, verbose_name="Intervalle d'entretien (mois)"
+    )
+    next_service_due_at = models.DateField(
+        null=True, blank=True, verbose_name="Prochain entretien prévu"
+    )
+    operational_status = models.CharField(
+        max_length=20,
+        choices=EquipmentStatus.choices,
+        default=EquipmentStatus.OPERATIONAL,
+        verbose_name="État opérationnel",
+    )
+    replaced_by = models.OneToOneField(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="replaces",
+        verbose_name="Remplacé par",
+    )
+
+    class Meta:
+        verbose_name = "Équipement"
+        verbose_name_plural = "Équipements"
+        ordering = ["category", "name"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(maintenance_interval_months__isnull=True)
+                | Q(maintenance_interval_months__gte=1),
+                name="equipment_maintenance_interval_gte_1",
+            ),
+            models.CheckConstraint(
+                condition=Q(replaced_by__isnull=True) | ~Q(replaced_by=F("id")),
+                name="equipment_no_self_replacement",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["property", "next_service_due_at"],
+                condition=~Q(operational_status=EquipmentStatus.REPLACED),
+                name="equip_prop_next_service_idx",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.name} ({self.property.reference_code})"
+
+    def validate_cross_property_integrity(self) -> None:
+        errors: dict[str, list[str]] = {}
+        _validate_building_and_space_ownership(
+            self.property_id,
+            self.building if self.building_id is not None else None,
+            self.space if self.space_id is not None else None,
+            errors,
+        )
+        if self.replaced_by_id is not None:
+            if self.replaced_by_id == self.id:
+                errors.setdefault("replaced_by", []).append(
+                    "Un équipement ne peut pas se remplacer lui-même."
+                )
+            elif self.replaced_by.property_id != self.property_id:
+                errors.setdefault("replaced_by", []).append(
+                    "L'équipement de remplacement doit appartenir à la même propriété."
+                )
+        if errors:
+            raise ValidationError(errors)
+
+    def clean(self) -> None:
+        super().clean()
+        self.validate_cross_property_integrity()
+
+    def save(self, *args, **kwargs):
+        self.validate_cross_property_integrity()
+        return super().save(*args, **kwargs)

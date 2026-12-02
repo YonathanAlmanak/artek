@@ -71,7 +71,7 @@ Pour valider chaque phase dans des conditions réalistes avant d'élargir le pé
 ### Phase 6 — Tableaux de bord, Twenty CRM & Mise en production (`dashboard`, `integrations`)
 - Implémentation de l'**Écran 1 (Tableau de bord)** pour chacun des 3 rôles (KPIs, alertes sécurité, échéances préventives, activité récente).
 - Connecteur léger **Twenty CRM** (résolution/liaison sécurisée des `twenty_contact_id` dans l'interface intendant).
-- Export / archivage PDF soigné des rapports de visite validés.
+- Export / archivage PDF soigné des rapports de visite validés + **projection Markdown + YAML synchronisée vers Nextcloud** (cloisonnée `dossier-client/` vs `interne-artefact/` pour lecture IA et souveraineté Obsidian).
 - Durcissement sécurité (CSRF, CSP, limites upload, sauvegardes PostgreSQL/Nextcloud, tâches d'anonymisation Loi 25).
 - **Critère de sortie :** Premier pilote réel sur une propriété Artefact en conditions réelles.
 
