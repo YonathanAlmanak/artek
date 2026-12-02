@@ -3,8 +3,9 @@
 {% block title %}Accueil — ARTEC{% endblock %}
 
 {% block content %}
-<div class="space-y-8">
-  <section class="rounded-2xl border border-sand bg-white p-6 shadow-sm sm:p-8">
+<div class="space-y-6 sm:space-y-8">
+  <!-- Bandeau d'accueil adapté au rôle -->
+  <section class="rounded-2xl border border-sand bg-white p-5 shadow-sm sm:p-8">
     <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
       <div>
         <p class="text-xs font-semibold uppercase tracking-widest text-champagne">Espace {{ request.user.get_global_role_display }}</p>
@@ -13,16 +14,21 @@
           {% if is_contractor %}
             Portail partenaire restreint : vous n'accédez qu'aux missions qui vous sont assignées.
           {% elif is_steward %}
-            Pilotage des dossiers patrimoniaux actifs et en prise en charge.
+            Pilotage terrain des dossiers patrimoniaux, visites BSI et suivis en cours.
           {% else %}
             Bienvenue dans votre espace patrimonial ARTEC.
           {% endif %}
         </p>
       </div>
       {% if not is_contractor %}
-      <a href="{% url 'properties:list' %}" class="inline-flex items-center justify-center rounded-lg bg-forest px-4 py-2.5 text-sm font-medium text-ivory transition hover:bg-forest-dark">
-        Consulter les propriétés ({{ visible_properties.count }})
-      </a>
+      <div class="flex flex-wrap items-center gap-2.5">
+        <a href="{% url 'inspections:visit-list' %}" class="inline-flex items-center justify-center rounded-lg border border-sand bg-ivory px-4 py-2.5 text-sm font-medium text-graphite transition hover:border-forest hover:text-forest">
+          {% if is_steward %}Visites &amp; BSI{% else %}Rapports de visite{% endif %}
+        </a>
+        <a href="{% url 'properties:list' %}" class="inline-flex items-center justify-center rounded-lg bg-forest px-4 py-2.5 text-sm font-medium text-ivory transition hover:bg-forest-dark">
+          Propriétés ({{ visible_properties|length }})
+        </a>
+      </div>
       {% endif %}
     </div>
   </section>
@@ -35,33 +41,168 @@
     </p>
   </section>
   {% else %}
+
+  {% if is_steward %}
+  <!-- Bloc opérationnel Intendant : À traiter maintenant -->
+  <section class="rounded-2xl border border-sand bg-white p-5 shadow-sm sm:p-6">
+    <div class="flex items-center justify-between gap-3">
+      <div>
+        <p class="text-xs font-semibold uppercase tracking-widest text-champagne">Priorités terrain</p>
+        <h2 class="mt-0.5 text-lg font-semibold text-graphite">À traiter maintenant</h2>
+      </div>
+      <span class="rounded-full bg-ivory px-3 py-1 text-xs font-medium text-forest">
+        {{ action_items|length }} action(s)
+      </span>
+    </div>
+
+    {% if action_items %}
+    <ul class="mt-4 divide-y divide-sand">
+      {% for item in action_items %}
+      <li class="flex flex-col justify-between gap-3 py-3.5 sm:flex-row sm:items-center">
+        <div class="space-y-1">
+          <div class="flex flex-wrap items-center gap-2">
+            {% if item.kind == "SAFETY" %}
+            <span class="rounded-full bg-red-100 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-red-800">{{ item.badge }}</span>
+            {% elif item.kind == "IN_PROGRESS" %}
+            <span class="rounded-full bg-forest/10 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-forest">{{ item.badge }}</span>
+            {% elif item.kind == "TO_REVIEW" %}
+            <span class="rounded-full bg-champagne/20 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-graphite">{{ item.badge }}</span>
+            {% else %}
+            <span class="rounded-full border border-sand bg-ivory px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-stone-700">{{ item.badge }}</span>
+            {% endif %}
+            <p class="text-sm font-semibold text-graphite">{{ item.title }}</p>
+          </div>
+          <p class="text-xs text-stone-500">{{ item.subtitle }}</p>
+        </div>
+        {% if item.visit_id %}
+        <a
+          href="{% url 'inspections:visit-detail' item.visit_id %}"
+          class="inline-flex shrink-0 items-center justify-center rounded-lg bg-forest px-3.5 py-2 text-xs font-medium text-ivory transition hover:bg-forest-dark"
+        >
+          {{ item.cta_label }} →
+        </a>
+        {% elif item.property_id %}
+        <a
+          href="{% url 'inspections:visit-create' item.property_id %}?type=BSI"
+          class="inline-flex shrink-0 items-center justify-center rounded-lg bg-forest px-3.5 py-2 text-xs font-medium text-ivory transition hover:bg-forest-dark"
+        >
+          {{ item.cta_label }} →
+        </a>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="mt-4 rounded-xl bg-ivory px-4 py-3 text-sm text-stone-600">
+      Aucune visite en attente ni alerte sécurité ouverte. Vos dossiers sont à jour.
+    </p>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  <!-- Portefeuille des propriétés accessibles -->
   <section class="space-y-4">
     <h2 class="text-lg font-semibold text-graphite">Propriétés accessibles</h2>
     <div class="grid gap-4 sm:grid-cols-2">
-      {% for prop in visible_properties %}
-      <a href="{% url 'properties:detail' prop.id %}" class="group rounded-2xl border border-sand bg-white p-6 shadow-sm transition hover:border-forest">
-        <div class="flex items-start justify-between gap-3">
-          <div>
-            <p class="text-xs font-medium text-champagne">{{ prop.reference_code }}</p>
-            <h3 class="mt-1 text-lg font-semibold text-graphite group-hover:text-forest">{{ prop.name }}</h3>
-            <p class="mt-1 text-sm text-stone-500">{{ prop.municipality }}</p>
+      {% for card in property_cards %}
+      {% with prop=card.property %}
+      <article class="flex flex-col justify-between rounded-2xl border border-sand bg-white p-5 shadow-sm transition hover:border-forest sm:p-6">
+        <div>
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <p class="text-xs font-medium text-champagne">{{ prop.reference_code }}</p>
+              <a href="{% url 'properties:detail' prop.id %}" class="mt-1 block text-lg font-semibold text-graphite hover:text-forest">
+                {{ prop.name }}
+              </a>
+              <p class="mt-0.5 text-sm text-stone-500">{{ prop.municipality }}</p>
+            </div>
+            <span class="rounded-full border border-forest/20 bg-forest/5 px-2.5 py-1 text-xs font-medium text-forest">
+              {{ prop.get_status_display }}
+            </span>
           </div>
-          <span class="rounded-full border border-forest/20 bg-forest/5 px-2.5 py-1 text-xs font-medium text-forest">
-            {{ prop.get_status_display }}
-          </span>
+
+          {% if prop.status == "ONBOARDING" %}
+          <p class="mt-3 rounded-lg bg-ivory px-3 py-2 text-xs text-stone-600">
+            Prise en charge initialisée — Première visite BSI à réaliser.
+          </p>
+          {% endif %}
+
+          {% if card.latest_visit %}
+          <p class="mt-3 text-xs text-stone-500">
+            Dernière visite : <span class="font-medium text-graphite">{{ card.latest_visit.visit_code }}</span> ({{ card.latest_visit.status_display }})
+          </p>
+          {% endif %}
         </div>
-        {% if prop.status == "ONBOARDING" %}
-        <p class="mt-4 rounded-lg bg-ivory px-3 py-2 text-xs text-stone-600">
-          Prise en charge initialisée — Première visite BSI à réaliser.
-        </p>
-        {% endif %}
-      </a>
+
+        <div class="mt-4 flex flex-wrap items-center gap-2 border-t border-sand pt-4">
+          <a
+            href="{% url 'properties:detail' prop.id %}"
+            class="inline-flex items-center justify-center rounded-lg border border-sand bg-ivory px-3.5 py-2 text-xs font-medium text-graphite transition hover:border-forest hover:text-forest"
+          >
+            Ouvrir le dossier
+          </a>
+          {% if card.active_visit and card.can_conduct_visit %}
+          <a
+            href="{% url 'inspections:visit-detail' card.active_visit.id %}"
+            class="inline-flex items-center justify-center rounded-lg bg-forest px-3.5 py-2 text-xs font-medium text-ivory transition hover:bg-forest-dark"
+          >
+            Reprendre {{ card.active_visit.visit_code }}
+          </a>
+          {% elif card.can_conduct_visit and card.needs_bsi %}
+          <a
+            href="{% url 'inspections:visit-create' prop.id %}?type=BSI"
+            class="inline-flex items-center justify-center rounded-lg bg-forest px-3.5 py-2 text-xs font-medium text-ivory transition hover:bg-forest-dark"
+          >
+            Lancer le BSI
+          </a>
+          {% elif card.can_conduct_visit %}
+          <a
+            href="{% url 'inspections:visit-create' prop.id %}"
+            class="inline-flex items-center justify-center rounded-lg bg-forest px-3.5 py-2 text-xs font-medium text-ivory transition hover:bg-forest-dark"
+          >
+            + Nouvelle visite
+          </a>
+          {% elif card.latest_visit %}
+          <a
+            href="{% url 'inspections:visit-detail' card.latest_visit.id %}"
+            class="inline-flex items-center justify-center rounded-lg bg-forest px-3.5 py-2 text-xs font-medium text-ivory transition hover:bg-forest-dark"
+          >
+            Consulter le rapport
+          </a>
+          {% endif %}
+        </div>
+      </article>
+      {% endwith %}
       {% empty %}
-      <div class="rounded-2xl border border-sand bg-white p-6 text-sm text-stone-600">
+      <div class="rounded-2xl border border-sand bg-white p-6 text-sm text-stone-600 sm:col-span-2">
         Aucune propriété associée à votre compte pour le moment.
       </div>
       {% endfor %}
     </div>
+  </section>
+
+  <!-- Activité récente (filtrée côté serveur selon le rôle) -->
+  <section class="rounded-2xl border border-sand bg-white p-5 shadow-sm sm:p-6">
+    <p class="text-xs font-semibold uppercase tracking-widest text-champagne">Mémoire vivante</p>
+    <h2 class="mt-0.5 text-lg font-semibold text-graphite">Activité récente</h2>
+    <ol class="mt-4 space-y-3 border-l border-sand pl-4">
+      {% for log in recent_activities %}
+      <li class="relative text-sm">
+        <span class="absolute -left-[21px] top-1.5 h-2 w-2 rounded-full bg-forest ring-4 ring-white"></span>
+        <div class="flex flex-wrap items-center gap-2 text-xs text-stone-500">
+          <time>{{ log.occurred_at|date:"d/m/Y H:i" }}</time>
+          <span>•</span>
+          <span class="font-medium text-champagne">{{ log.property.name }}</span>
+          {% if log.visibility == "INTERNAL_ONLY" %}
+          <span class="rounded bg-graphite px-1.5 py-0.5 text-[10px] font-semibold uppercase text-ivory">Interne 🔒</span>
+          {% endif %}
+        </div>
+        <p class="mt-0.5 font-medium text-graphite">{{ log.summary }}</p>
+      </li>
+      {% empty %}
+      <li class="text-sm text-stone-500">Aucun événement récent pour le moment.</li>
+      {% endfor %}
+    </ol>
   </section>
   {% endif %}
 </div>

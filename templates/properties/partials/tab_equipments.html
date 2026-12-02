@@ -68,3 +68,6 @@
   </section>
   {% endif %}
 </div>
+{% if include_oob_counters %}
+{% include "properties/partials/quick_counters.html" with oob=True %}
+{% endif %}

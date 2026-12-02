@@ -19,9 +19,10 @@
           <span class="hidden rounded border border-champagne/40 bg-champagne/10 px-2 py-0.5 text-[11px] font-medium text-forest sm:inline-block">Artefact</span>
         </a>
         <nav class="hidden items-center gap-6 text-sm font-medium text-stone-600 md:flex">
-          <a href="{% url 'accounts:home' %}" class="hover:text-forest">Accueil</a>
+          <a href="{% url 'accounts:home' %}" class="{% if request.path == '/' %}font-semibold text-forest{% else %}hover:text-forest{% endif %}">Accueil</a>
           {% if request.user.global_role != "CONTRACTOR" or request.user.is_superuser %}
-          <a href="{% url 'properties:list' %}" class="hover:text-forest">Propriétés</a>
+          <a href="{% url 'properties:list' %}" class="{% if '/properties/' in request.path %}font-semibold text-forest{% else %}hover:text-forest{% endif %}">Propriétés</a>
+          <a href="{% url 'inspections:visit-list' %}" class="{% if '/visits/' in request.path %}font-semibold text-forest{% else %}hover:text-forest{% endif %}">Visites</a>
           {% endif %}
         </nav>
       </div>
@@ -41,9 +42,55 @@
   </header>
   {% endif %}
 
-  <main class="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
+  <main class="mx-auto max-w-6xl px-4 py-6 pb-24 sm:px-6 md:py-8 md:pb-8 lg:px-8">
     {% block content %}{% endblock %}
   </main>
+
+  {% if request.user.is_authenticated %}
+  {% block mobile_bottom_nav %}
+  <nav
+    id="mobile-bottom-nav"
+    aria-label="Navigation mobile"
+    class="fixed inset-x-0 bottom-0 z-40 border-t border-sand bg-white/95 backdrop-blur md:hidden"
+  >
+    {% if request.user.global_role == "CONTRACTOR" and not request.user.is_superuser %}
+    <div class="mx-auto grid max-w-lg grid-cols-1">
+      <a
+        href="{% url 'accounts:home' %}"
+        class="flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-xs font-medium {% if request.path == '/' %}text-forest{% else %}text-stone-500{% endif %}"
+      >
+        <span aria-hidden="true" class="text-base leading-none">●</span>
+        <span>Mes missions</span>
+      </a>
+    </div>
+    {% else %}
+    <div class="mx-auto grid max-w-lg grid-cols-3">
+      <a
+        href="{% url 'accounts:home' %}"
+        class="flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-xs font-medium {% if request.path == '/' %}text-forest{% else %}text-stone-500{% endif %}"
+      >
+        <span aria-hidden="true" class="text-base leading-none">⌂</span>
+        <span>Accueil</span>
+      </a>
+      <a
+        href="{% url 'properties:list' %}"
+        class="flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-xs font-medium {% if '/properties/' in request.path and '/visits/new/' not in request.path %}text-forest{% else %}text-stone-500{% endif %}"
+      >
+        <span aria-hidden="true" class="text-base leading-none">◫</span>
+        <span>Propriétés</span>
+      </a>
+      <a
+        href="{% url 'inspections:visit-list' %}"
+        class="flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-xs font-medium {% if '/visits/' in request.path %}text-forest{% else %}text-stone-500{% endif %}"
+      >
+        <span aria-hidden="true" class="text-base leading-none">✓</span>
+        <span>Visites</span>
+      </a>
+    </div>
+    {% endif %}
+  </nav>
+  {% endblock %}
+  {% endif %}
 
   <script>
     document.body.addEventListener("htmx:beforeSwap", function (evt) {

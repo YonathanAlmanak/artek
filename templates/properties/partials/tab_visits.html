@@ -1,0 +1,75 @@
+<div class="space-y-5">
+  <div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+    <div>
+      <p class="text-xs font-semibold uppercase tracking-widest text-champagne">Inspections &amp; suivis</p>
+      <h2 class="mt-0.5 text-lg font-semibold text-graphite">
+        {% if can_conduct_visit %}Visites &amp; BSI{% else %}Rapports de visite publiés{% endif %}
+      </h2>
+    </div>
+    {% if can_conduct_visit %}
+    <a
+      href="{% url 'inspections:visit-create' property.id %}{% if property.status == 'ONBOARDING' %}?type=BSI{% endif %}"
+      class="inline-flex items-center justify-center rounded-lg bg-forest px-4 py-2 text-sm font-medium text-ivory transition hover:bg-forest-dark"
+    >
+      {% if property.status == "ONBOARDING" %}Lancer le BSI{% else %}+ Nouvelle visite{% endif %}
+    </a>
+    {% endif %}
+  </div>
+
+  {% if property_visits %}
+  <div class="space-y-3">
+    {% for v in property_visits %}
+    <article class="flex flex-col justify-between gap-4 rounded-2xl border border-sand bg-white p-5 shadow-sm sm:flex-row sm:items-center">
+      <div class="space-y-1">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-champagne">{{ v.visit_code }}</span>
+          <span class="rounded-full border border-forest/20 bg-forest/5 px-2.5 py-0.5 text-xs font-medium text-forest">
+            {{ v.status_display }}
+          </span>
+        </div>
+        <h3 class="text-base font-semibold text-graphite">{{ v.visit_type_display }}</h3>
+        <p class="text-xs text-stone-500">
+          {% if v.visited_at %}Réalisée le {{ v.visited_at|date:"d/m/Y H:i" }}{% elif v.scheduled_at %}Planifiée le {{ v.scheduled_at|date:"d/m/Y H:i" }}{% else %}En attente de démarrage{% endif %}
+          {% if v.expected_points_count %}
+            • {{ v.expected_points_count }} point(s) de grille
+          {% endif %}
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        {% if v.status == "PLANNED" and can_conduct_visit %}
+        <form method="post" action="{% url 'inspections:visit-start' v.id %}">
+          {% csrf_token %}
+          <button type="submit" class="rounded-lg bg-forest px-3.5 py-2 text-xs font-medium text-ivory transition hover:bg-forest-dark">
+            Démarrer
+          </button>
+        </form>
+        {% endif %}
+        <a
+          href="{% url 'inspections:visit-detail' v.id %}"
+          class="inline-flex items-center justify-center rounded-lg {% if v.status == 'IN_PROGRESS' %}bg-forest text-ivory hover:bg-forest-dark{% else %}border border-sand bg-ivory text-graphite hover:border-forest hover:text-forest{% endif %} px-3.5 py-2 text-xs font-medium transition"
+        >
+          {% if v.status == "IN_PROGRESS" and can_conduct_visit %}
+            Reprendre la visite →
+          {% elif v.status == "TO_REVIEW" and can_conduct_visit %}
+            Relire →
+          {% elif not can_conduct_visit %}
+            Consulter le rapport →
+          {% else %}
+            Ouvrir →
+          {% endif %}
+        </a>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="rounded-2xl border border-sand bg-white p-6 text-sm text-stone-600 shadow-sm">
+    {% if can_conduct_visit %}
+      Aucune visite enregistrée pour cette propriété. Démarrez la première visite BSI pour constituer le dossier terrain.
+    {% else %}
+      Aucun rapport de visite n'a encore été publié pour votre propriété.
+    {% endif %}
+  </div>
+  {% endif %}
+</div>

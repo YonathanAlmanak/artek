@@ -1,0 +1,22 @@
+<div
+  id="property-quick-counters"
+  {% if oob %}hx-swap-oob="true"{% endif %}
+  class="mt-6 grid grid-cols-2 gap-3 border-t border-sand pt-5 sm:max-w-xl sm:grid-cols-4"
+>
+  <div>
+    <p class="text-[11px] font-medium uppercase tracking-wider text-stone-400">Bâtiments</p>
+    <p class="mt-0.5 text-lg font-semibold text-graphite">{{ buildings_count }}</p>
+  </div>
+  <div>
+    <p class="text-[11px] font-medium uppercase tracking-wider text-stone-400">Composantes</p>
+    <p class="mt-0.5 text-lg font-semibold text-graphite">{{ components_count }}</p>
+  </div>
+  <div>
+    <p class="text-[11px] font-medium uppercase tracking-wider text-stone-400">Équipements</p>
+    <p class="mt-0.5 text-lg font-semibold text-graphite">{{ equipments_count }}</p>
+  </div>
+  <div>
+    <p class="text-[11px] font-medium uppercase tracking-wider text-stone-400">Visites</p>
+    <p class="mt-0.5 text-lg font-semibold text-graphite">{{ visits_count }}</p>
+  </div>
+</div>

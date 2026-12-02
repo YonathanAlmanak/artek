@@ -1139,3 +1139,56 @@ def get_visit_published_versions(visit: Visit) -> list[dict[str, Any]]:
         }
         for snap in snapshots
     ]
+
+
+def get_default_inspection_template() -> InspectionTemplate | None:
+    """Retourne le modèle de grille actif par défaut (ou le plus récent modèle actif)."""
+    return (
+        InspectionTemplate.objects.filter(is_active=True, is_default=True)
+        .order_by("-version")
+        .first()
+        or InspectionTemplate.objects.filter(is_active=True).order_by("-version").first()
+    )
+
+
+def generate_next_visit_code(prop: Property) -> str:
+    """Génère un code visite séquentiel lisible et unique sur la propriété (ex. V-0001)."""
+    existing_codes = set(
+        Visit.objects.filter(property=prop).values_list("visit_code", flat=True)
+    )
+    seq = len(existing_codes) + 1
+    while f"V-{seq:04d}" in existing_codes:
+        seq += 1
+    return f"V-{seq:04d}"
+
+
+@transaction.atomic
+def create_and_optionally_start_visit(
+    *,
+    actor: User,
+    prop: Property,
+    template: InspectionTemplate,
+    visit_type: str = VisitType.BSI,
+    visit_code: str = "",
+    scheduled_at: datetime | None = None,
+    weather_conditions: str = "",
+    start_immediately: bool = False,
+) -> Visit:
+    """
+    Crée une visite via create_visit() et, si demandé, la démarre immédiatement via start_visit()
+    dans une transaction atomique. Ne modifie jamais Property.status (ONBOARDING -> ACTIVE
+    demeure strictement réservé à la validation/publication).
+    """
+    resolved_code = (visit_code or "").strip() or generate_next_visit_code(prop)
+    visit = create_visit(
+        actor=actor,
+        prop=prop,
+        visit_code=resolved_code,
+        template=template,
+        visit_type=visit_type,
+        scheduled_at=scheduled_at,
+        weather_conditions=(weather_conditions or "").strip(),
+    )
+    if start_immediately:
+        visit = start_visit(actor=actor, visit=visit)
+    return visit

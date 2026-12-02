@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+
+{% block title %}{% if is_steward_user %}Visites &amp; BSI{% else %}Rapports de visite{% endif %} — ARTEC{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  <section class="rounded-2xl border border-sand bg-white p-5 shadow-sm sm:p-6">
+    <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+      <div>
+        <p class="text-xs font-semibold uppercase tracking-widest text-champagne">Parcours terrain</p>
+        <h1 class="mt-1 text-2xl font-semibold text-graphite">
+          {% if is_steward_user %}Visites &amp; BSI{% else %}Rapports de visite publiés{% endif %}
+        </h1>
+        <p class="mt-1 text-sm text-stone-500">
+          {% if is_steward_user %}
+            Démarrez une nouvelle visite ou reprenez une inspection interrompue en un geste.
+          {% else %}
+            Consultez les rapports de visite validés et partagés par votre intendant Artefact.
+          {% endif %}
+        </p>
+      </div>
+      <span class="self-start rounded-full bg-ivory px-3 py-1 text-xs font-medium text-forest sm:self-center">
+        {{ total_visits_count }} visite(s)
+      </span>
+    </div>
+
+    {% if launchable_properties %}
+    <div class="mt-5 border-t border-sand pt-4">
+      <p class="text-xs font-semibold uppercase tracking-wider text-stone-400">Démarrer une visite par propriété</p>
+      <div class="mt-2.5 flex flex-wrap gap-2">
+        {% for item in launchable_properties %}
+        <a
+          href="{% url 'inspections:visit-create' item.property.id %}{% if item.is_onboarding %}?type=BSI{% endif %}"
+          class="inline-flex items-center gap-1.5 rounded-lg {% if item.is_onboarding %}bg-forest text-ivory hover:bg-forest-dark{% else %}border border-sand bg-ivory text-graphite hover:border-forest hover:text-forest{% endif %} px-3.5 py-2 text-xs font-medium transition"
+        >
+          <span>{% if item.is_onboarding %}Lancer le BSI{% else %}+ Visite{% endif %}</span>
+          <span class="opacity-80">— {{ item.property.name }}</span>
+        </a>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+  </section>
+
+  {% if in_progress_visits %}
+  <section class="space-y-3">
+    <h2 class="text-sm font-semibold uppercase tracking-wider text-forest">En cours sur le terrain ({{ in_progress_visits|length }})</h2>
+    <div class="grid gap-3 sm:grid-cols-2">
+      {% for v in in_progress_visits %}
+      <article class="flex flex-col justify-between gap-3 rounded-2xl border border-forest/30 bg-white p-5 shadow-sm">
+        <div>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold text-champagne">{{ v.property_reference_code }} • {{ v.visit_code }}</span>
+            <span class="rounded-full bg-forest/10 px-2.5 py-0.5 text-xs font-medium text-forest">{{ v.status_display }}</span>
+          </div>
+          <h3 class="mt-1 text-base font-semibold text-graphite">{{ v.property_name }}</h3>
+          <p class="text-xs text-stone-500">{{ v.visit_type_display }}</p>
+        </div>
+        <div class="flex items-center justify-between border-t border-sand pt-3">
+          <a href="{% url 'properties:detail' v.property_id %}" class="text-xs text-stone-500 hover:text-forest">Dossier</a>
+          <a href="{% url 'inspections:visit-detail' v.id %}" class="rounded-lg bg-forest px-3.5 py-2 text-xs font-medium text-ivory hover:bg-forest-dark">
+            Reprendre la visite →
+          </a>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  {% if to_review_visits %}
+  <section class="space-y-3">
+    <h2 class="text-sm font-semibold uppercase tracking-wider text-champagne">À relire avant publication ({{ to_review_visits|length }})</h2>
+    <div class="grid gap-3 sm:grid-cols-2">
+      {% for v in to_review_visits %}
+      <article class="flex flex-col justify-between gap-3 rounded-2xl border border-sand bg-white p-5 shadow-sm">
+        <div>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold text-champagne">{{ v.property_reference_code }} • {{ v.visit_code }}</span>
+            <span class="rounded-full bg-champagne/20 px-2.5 py-0.5 text-xs font-medium text-graphite">{{ v.status_display }}</span>
+          </div>
+          <h3 class="mt-1 text-base font-semibold text-graphite">{{ v.property_name }}</h3>
+          <p class="text-xs text-stone-500">{{ v.visit_type_display }}</p>
+        </div>
+        <div class="flex justify-end border-t border-sand pt-3">
+          <a href="{% url 'inspections:visit-detail' v.id %}" class="rounded-lg border border-sand bg-ivory px-3.5 py-2 text-xs font-medium text-graphite hover:border-forest hover:text-forest">
+            Ouvrir la revue →
+          </a>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  {% if planned_visits %}
+  <section class="space-y-3">
+    <h2 class="text-sm font-semibold uppercase tracking-wider text-stone-500">Planifiées ({{ planned_visits|length }})</h2>
+    <div class="grid gap-3 sm:grid-cols-2">
+      {% for v in planned_visits %}
+      <article class="flex flex-col justify-between gap-3 rounded-2xl border border-sand bg-white p-5 shadow-sm">
+        <div>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold text-champagne">{{ v.property_reference_code }} • {{ v.visit_code }}</span>
+            <span class="rounded-full bg-ivory px-2.5 py-0.5 text-xs font-medium text-stone-600">{{ v.status_display }}</span>
+          </div>
+          <h3 class="mt-1 text-base font-semibold text-graphite">{{ v.property_name }}</h3>
+          <p class="text-xs text-stone-500">{{ v.visit_type_display }}</p>
+        </div>
+        <div class="flex items-center justify-end gap-2 border-t border-sand pt-3">
+          {% if v.can_conduct_visit %}
+          <form method="post" action="{% url 'inspections:visit-start' v.id %}">
+            {% csrf_token %}
+            <button type="submit" class="rounded-lg bg-forest px-3.5 py-2 text-xs font-medium text-ivory hover:bg-forest-dark">
+              Démarrer
+            </button>
+          </form>
+          {% endif %}
+          <a href="{% url 'inspections:visit-detail' v.id %}" class="rounded-lg border border-sand bg-ivory px-3.5 py-2 text-xs font-medium text-graphite hover:border-forest hover:text-forest">
+            Ouvrir →
+          </a>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  {% if published_visits %}
+  <section class="space-y-3">
+    <h2 class="text-sm font-semibold uppercase tracking-wider text-stone-500">
+      {% if is_steward_user %}Validées &amp; archivées ({{ published_visits|length }}){% else %}Rapports publiés ({{ published_visits|length }}){% endif %}
+    </h2>
+    <div class="grid gap-3 sm:grid-cols-2">
+      {% for v in published_visits %}
+      <article class="flex flex-col justify-between gap-3 rounded-2xl border border-sand bg-white p-5 shadow-sm">
+        <div>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold text-champagne">{{ v.property_reference_code }} • {{ v.visit_code }}</span>
+            <span class="rounded-full border border-forest/20 bg-forest/5 px-2.5 py-0.5 text-xs font-medium text-forest">{{ v.status_display }}</span>
+          </div>
+          <h3 class="mt-1 text-base font-semibold text-graphite">{{ v.property_name }}</h3>
+          <p class="text-xs text-stone-500">{{ v.visit_type_display }}</p>
+        </div>
+        <div class="flex justify-end border-t border-sand pt-3">
+          <a href="{% url 'inspections:visit-detail' v.id %}" class="rounded-lg border border-sand bg-ivory px-3.5 py-2 text-xs font-medium text-graphite hover:border-forest hover:text-forest">
+            Consulter le rapport →
+          </a>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  {% if total_visits_count == 0 %}
+  <section class="rounded-2xl border border-sand bg-white p-6 text-sm text-stone-600 shadow-sm">
+    {% if is_steward_user %}
+      Aucune visite enregistrée pour le moment. Sélectionnez une propriété ci-dessus pour lancer votre première visite BSI.
+    {% else %}
+      Aucun rapport de visite n'a encore été publié.
+    {% endif %}
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,222 @@
+{% extends "base.html" %}
+
+{% block title %}{{ visit.visit_code }} — {{ property.name }} — ARTEC{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  <!-- Contexte permanent de la visite (mobile-first) -->
+  <section id="visit-context-header" class="rounded-2xl border border-sand bg-white p-5 shadow-sm sm:p-6">
+    <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+      <div class="space-y-1.5">
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <a href="{% url 'properties:detail' property.id %}?tab=visits" class="font-medium text-stone-500 hover:text-forest">
+            ← {{ property.name }}
+          </a>
+          <span class="text-stone-300">•</span>
+          <span class="font-semibold uppercase tracking-wider text-champagne">{{ visit.visit_code }}</span>
+        </div>
+        <h1 class="text-xl font-semibold text-graphite sm:text-2xl">{{ visit.visit_type_display }}</h1>
+        <p class="text-xs text-stone-500">
+          {{ property.municipality }}
+          {% if visit.weather_conditions %} • Météo : {{ visit.weather_conditions }}{% endif %}
+          {% if visit.visited_at %} • Démarrée le {{ visit.visited_at|date:"d/m/Y H:i" }}{% endif %}
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="rounded-full border border-forest/20 bg-forest/5 px-3 py-1 text-xs font-semibold text-forest">
+          {{ visit.status_display }}
+        </span>
+        {% if is_steward_view and can_conduct_visit and visit.status == "PLANNED" %}
+        <form method="post" action="{% url 'inspections:visit-start' visit.id %}">
+          {% csrf_token %}
+          <button type="submit" class="rounded-lg bg-forest px-4 py-2 text-xs font-semibold text-ivory transition hover:bg-forest-dark">
+            Démarrer la visite
+          </button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if is_steward_view %}
+    <!-- Progression complétude grille -->
+    <div class="mt-5 border-t border-sand pt-4">
+      <div class="flex items-center justify-between text-xs text-stone-600">
+        <span>Avancement de la grille ({{ recorded_points_count }} / {{ visit.expected_points_count }} points)</span>
+        <span class="font-semibold text-forest">{{ completion_pct }} %</span>
+      </div>
+      <div class="mt-2 h-2 w-full overflow-hidden rounded-full bg-ivory">
+        <div class="h-full rounded-full bg-forest" style="width: {{ completion_pct }}%;"></div>
+      </div>
+    </div>
+    {% endif %}
+  </section>
+
+  {% if is_steward_view %}
+  <!-- Navigation rapide entre les sections du BSI -->
+  <nav aria-label="Sections du BSI" class="flex gap-2 overflow-x-auto pb-1">
+    <a href="{% url 'properties:detail' property.id %}?tab=portrait" class="whitespace-nowrap rounded-full border border-sand bg-white px-3.5 py-1.5 text-xs font-medium text-graphite hover:border-forest hover:text-forest">
+      A. Portrait
+    </a>
+    <a href="{% url 'properties:detail' property.id %}?tab=profile" class="whitespace-nowrap rounded-full border border-sand bg-white px-3.5 py-1.5 text-xs font-medium text-graphite hover:border-forest hover:text-forest">
+      B. Profil D01–D13
+    </a>
+    <a href="#section-core-points" class="whitespace-nowrap rounded-full border border-forest bg-forest/5 px-3.5 py-1.5 text-xs font-semibold text-forest">
+      C. Noyau ({{ core_point_rows|length }})
+    </a>
+    <a href="#section-module-points" class="whitespace-nowrap rounded-full border border-sand bg-white px-3.5 py-1.5 text-xs font-medium text-graphite hover:border-forest hover:text-forest">
+      D. Modules actifs ({{ module_point_rows|length }})
+    </a>
+    <a href="#section-closing" class="whitespace-nowrap rounded-full border border-sand bg-white px-3.5 py-1.5 text-xs font-medium text-graphite hover:border-forest hover:text-forest">
+      E. Clôture
+    </a>
+  </nav>
+
+  <!-- Section C : Points du noyau C01-C23 -->
+  <section id="section-core-points" class="space-y-3">
+    <h2 class="text-sm font-semibold uppercase tracking-wider text-forest">
+      Section C — Points du noyau ({{ core_point_rows|length }})
+    </h2>
+    <div class="space-y-2.5">
+      {% for row in core_point_rows %}
+      <article class="rounded-2xl border border-sand bg-white p-4 shadow-sm">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <p class="text-sm font-semibold text-graphite">
+              <span class="text-champagne">{{ row.point.code }}</span> — {{ row.point.title }}
+            </p>
+            {% if row.point.guidance %}
+            <p class="mt-0.5 text-xs text-stone-500">{{ row.point.guidance }}</p>
+            {% endif %}
+          </div>
+          {% if row.observation %}
+          <span class="shrink-0 rounded-full bg-forest/10 px-2.5 py-0.5 text-xs font-medium text-forest">
+            {{ row.observation.severity_display }}
+          </span>
+          {% else %}
+          <span class="shrink-0 rounded-full bg-ivory px-2.5 py-0.5 text-xs font-medium text-stone-500">
+            Non saisi
+          </span>
+          {% endif %}
+        </div>
+        {% if row.observation and row.observation.note %}
+        <p class="mt-2 rounded-lg bg-ivory px-3 py-2 text-xs text-graphite">{{ row.observation.note }}</p>
+        {% endif %}
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+
+  <!-- Section D : Modules conditionnels actifs -->
+  <section id="section-module-points" class="space-y-3">
+    <div class="flex items-center justify-between gap-2">
+      <h2 class="text-sm font-semibold uppercase tracking-wider text-champagne">
+        Section D — Modules actifs ({{ module_point_rows|length }})
+      </h2>
+      <a href="{% url 'properties:detail' property.id %}?tab=profile" class="text-xs font-medium text-forest hover:underline">
+        Ajuster D01–D13 →
+      </a>
+    </div>
+    {% if module_point_rows %}
+    <div class="space-y-2.5">
+      {% for row in module_point_rows %}
+      <article class="rounded-2xl border border-sand bg-white p-4 shadow-sm">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <p class="text-sm font-semibold text-graphite">
+              <span class="text-champagne">{{ row.point.code }}</span> — {{ row.point.title }}
+            </p>
+            {% if row.point.guidance %}
+            <p class="mt-0.5 text-xs text-stone-500">{{ row.point.guidance }}</p>
+            {% endif %}
+          </div>
+          {% if row.observation %}
+          <span class="shrink-0 rounded-full bg-forest/10 px-2.5 py-0.5 text-xs font-medium text-forest">
+            {{ row.observation.severity_display }}
+          </span>
+          {% else %}
+          <span class="shrink-0 rounded-full bg-ivory px-2.5 py-0.5 text-xs font-medium text-stone-500">
+            Non saisi
+          </span>
+          {% endif %}
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="rounded-2xl border border-sand bg-white p-5 text-sm text-stone-600 shadow-sm">
+      Aucun module conditionnel activé sur cette propriété. Activez les modules applicables dans le profil D01–D13.
+    </div>
+    {% endif %}
+  </section>
+
+  <!-- Section E : Synthèse & Notes internes -->
+  <section id="section-closing" class="space-y-4 rounded-2xl border border-sand bg-white p-5 shadow-sm sm:p-6">
+    <h2 class="text-sm font-semibold uppercase tracking-wider text-stone-500">Section E — Clôture de visite</h2>
+    <div class="grid gap-4 sm:grid-cols-2 text-sm">
+      <div>
+        <p class="text-xs font-semibold uppercase tracking-wider text-stone-400">Ce qui va bien</p>
+        <p class="mt-1 text-graphite">{{ visit.positive_highlights|default:"À compléter lors de la clôture." }}</p>
+      </div>
+      <div>
+        <p class="text-xs font-semibold uppercase tracking-wider text-stone-400">Résumé propriétaire</p>
+        <p class="mt-1 text-graphite">{{ visit.owner_summary|default:"À compléter lors de la clôture." }}</p>
+      </div>
+    </div>
+    <div class="rounded-xl border-l-4 border-graphite bg-ivory p-4">
+      <p class="text-xs font-semibold uppercase tracking-wider text-stone-500">🔒 Notes internes de visite (Confidentiel Artefact)</p>
+      <p class="mt-1 text-sm text-graphite">{{ visit.internal_notes|default:"Aucune note interne saisie." }}</p>
+    </div>
+  </section>
+
+  {% else %}
+  <!-- Vue Propriétaire / Occupant : exclusivement issue du dernier VisitPublishedSnapshot (zéro note interne) -->
+  <section class="space-y-5 rounded-2xl border border-sand bg-white p-6 shadow-sm">
+    <div>
+      <p class="text-xs font-semibold uppercase tracking-widest text-champagne">Rapport de visite publié</p>
+      <h2 class="mt-1 text-lg font-semibold text-graphite">Synthèse de votre propriété</h2>
+    </div>
+
+    {% if visit.positive_highlights %}
+    <div class="rounded-xl border border-forest/20 bg-forest/5 p-4">
+      <p class="text-xs font-semibold uppercase tracking-wider text-forest">Ce qui va bien</p>
+      <p class="mt-1 text-sm leading-relaxed text-graphite">{{ visit.positive_highlights }}</p>
+    </div>
+    {% endif %}
+
+    <div>
+      <p class="text-xs font-semibold uppercase tracking-wider text-stone-400">Résumé de l'intendant</p>
+      <p class="mt-1 text-sm leading-relaxed text-graphite">{{ visit.owner_summary|default:"Synthèse enregistrée." }}</p>
+    </div>
+
+    {% if visit.next_visit_recommendation %}
+    <div class="rounded-xl bg-ivory p-4">
+      <p class="text-xs font-semibold uppercase tracking-wider text-stone-500">Prochaine visite recommandée</p>
+      <p class="mt-1 text-sm text-graphite">{{ visit.next_visit_recommendation }}</p>
+    </div>
+    {% endif %}
+  </section>
+
+  <section class="space-y-3">
+    <h2 class="text-sm font-semibold uppercase tracking-wider text-stone-500">
+      Constats partagés ({{ observations|length }})
+    </h2>
+    {% for obs in observations %}
+    <article class="rounded-2xl border border-sand bg-white p-4 shadow-sm">
+      <div class="flex items-start justify-between gap-3">
+        <h3 class="text-sm font-semibold text-graphite">{{ obs.title }}</h3>
+        <span class="rounded-full bg-ivory px-2.5 py-0.5 text-xs font-medium text-forest">{{ obs.severity_display }}</span>
+      </div>
+      {% if obs.note %}
+      <p class="mt-2 text-sm text-stone-600">{{ obs.note }}</p>
+      {% endif %}
+    </article>
+    {% empty %}
+    <div class="rounded-2xl border border-sand bg-white p-5 text-sm text-stone-500 shadow-sm">
+      Aucun constat détaillé supplémentaire sur ce rapport.
+    </div>
+    {% endfor %}
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

@@ -7,6 +7,7 @@ from django.shortcuts import render
 from django.views.decorators.http import require_http_methods, require_POST
 
 from apps.accounts.policies import (
+    PERM_CONDUCT_VISIT,
     PERM_EDIT_PROPERTY,
     can_view_access_instructions,
     can_view_internal_notes,
@@ -16,6 +17,9 @@ from apps.accounts.policies import (
     property_queryset_for_user,
 )
 from apps.core.models import GlobalRole, RoleCode
+from apps.inspections.models import VisitStatus
+from apps.inspections.policies import visit_queryset_for_user
+from apps.inspections.presenters import list_authorized_visit_summaries
 from apps.properties.catalog import PROPERTY_FEATURES_CATALOG
 from apps.properties.forms import (
     BuildingCreateForm,
@@ -41,6 +45,7 @@ from apps.timeline.policies import activity_queryset_for_user
 
 VALID_TABS = {
     "portrait",
+    "visits",
     "structures",
     "components",
     "equipments",
@@ -48,6 +53,15 @@ VALID_TABS = {
     "timeline",
     "internal_notes",
 }
+
+
+def _property_quick_counters_context(user, prop: Property) -> dict:
+    return {
+        "buildings_count": prop.buildings.filter(is_active=True).count(),
+        "components_count": prop.components.filter(is_active=True).count(),
+        "equipments_count": prop.equipments.exclude(operational_status="REPLACED").count(),
+        "visits_count": visit_queryset_for_user(user, prop).count(),
+    }
 
 
 def _can_edit_owner_story(user, prop: Property) -> bool:
@@ -72,6 +86,7 @@ def _build_tab_context(
 ) -> dict:
     user = request.user
     can_edit = has_property_permission(user, prop, PERM_EDIT_PROPERTY)
+    can_conduct_visit = has_property_permission(user, prop, PERM_CONDUCT_VISIT)
     show_internal = can_view_internal_notes(user, prop)
     show_access = can_view_access_instructions(user, prop)
     can_edit_story = _can_edit_owner_story(user, prop)
@@ -80,6 +95,7 @@ def _build_tab_context(
         "property": prop,
         "active_tab": tab_name,
         "can_edit_property": can_edit,
+        "can_conduct_visit": can_conduct_visit,
         "can_edit_story": can_edit_story,
         "show_internal_notes": show_internal,
         "show_access_instructions": show_access,
@@ -112,6 +128,8 @@ def _build_tab_context(
                 "internal_notes_value": prop.internal_notes if show_internal else None,
             }
         )
+    elif tab_name == "visits":
+        ctx["property_visits"] = list_authorized_visit_summaries(user, prop)
     elif tab_name == "structures":
         ctx.update(
             {
@@ -166,6 +184,7 @@ def _build_tab_context(
 
 TAB_TEMPLATES = {
     "portrait": "properties/partials/tab_portrait.html",
+    "visits": "properties/partials/tab_visits.html",
     "structures": "properties/partials/tab_structures.html",
     "components": "properties/partials/tab_components.html",
     "equipments": "properties/partials/tab_equipments.html",
@@ -193,12 +212,17 @@ def property_detail_view(request: HttpRequest, property_id) -> HttpResponse:
         raise Http404("Onglet introuvable.")
 
     ctx = _build_tab_context(request, prop, tab_name)
+    active_visit = (
+        visit_queryset_for_user(request.user, prop)
+        .filter(status=VisitStatus.IN_PROGRESS)
+        .order_by("-visited_at", "-created_at")
+        .first()
+    )
     ctx.update(
         {
             "active_tab_template": TAB_TEMPLATES[tab_name],
-            "buildings_count": prop.buildings.filter(is_active=True).count(),
-            "components_count": prop.components.filter(is_active=True).count(),
-            "equipments_count": prop.equipments.exclude(operational_status="REPLACED").count(),
+            "active_visit": active_visit,
+            **_property_quick_counters_context(request.user, prop),
         }
     )
     return render(request, "properties/detail.html", ctx)
@@ -273,6 +297,12 @@ def _handle_inventory_create(
         return render(request, TAB_TEMPLATES[tab_name], ctx, status=422)
 
     ctx = _build_tab_context(request, prop, tab_name, feedback_message=success_message)
+    ctx.update(
+        {
+            "include_oob_counters": True,
+            **_property_quick_counters_context(request.user, prop),
+        }
+    )
     return render(request, TAB_TEMPLATES[tab_name], ctx)
 
 

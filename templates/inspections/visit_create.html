@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+
+{% block title %}Nouvelle visite — {{ property.name }} — ARTEC{% endblock %}
+
+{% block content %}
+<div class="mx-auto max-w-2xl space-y-6">
+  <div class="flex items-center justify-between gap-3">
+    <a href="{% url 'properties:detail' property.id %}?tab=visits" class="text-sm font-medium text-stone-600 hover:text-forest">
+      ← Retour au dossier {{ property.name }}
+    </a>
+    <span class="rounded-full border border-forest/20 bg-forest/5 px-3 py-1 text-xs font-medium text-forest">
+      {{ property.get_status_display }}
+    </span>
+  </div>
+
+  <section class="rounded-2xl border border-sand bg-white p-6 shadow-sm sm:p-8">
+    <p class="text-xs font-semibold uppercase tracking-widest text-champagne">{{ property.reference_code }} • {{ property.municipality }}</p>
+    <h1 class="mt-1 text-2xl font-semibold text-graphite">
+      {% if property.status == "ONBOARDING" %}Démarrer la première visite BSI{% else %}Nouvelle visite terrain{% endif %}
+    </h1>
+    <p class="mt-2 text-sm text-stone-600">
+      Grille applicable : <span class="font-medium text-graphite">{{ core_points_count }} points noyau (C01–C23)</span>
+      {% if module_points_count %}
+        + <span class="font-medium text-graphite">{{ module_points_count }} module(s) actif(s)</span>
+      {% endif %}
+      — soit <strong>{{ total_points_count }} points</strong> prêts sur le terrain.
+    </p>
+
+    {% if property.status == "ONBOARDING" %}
+    <div class="mt-4 rounded-xl border border-sand bg-ivory px-4 py-3 text-xs text-stone-600">
+      Le statut du dossier demeure en <strong>Prise en charge</strong> pendant toute la visite terrain ; il ne passera à <strong>Actif</strong> qu'au moment de la validation et publication du BSI.
+    </div>
+    {% endif %}
+
+    <form method="post" action="{% url 'inspections:visit-create' property.id %}" class="mt-6 space-y-5">
+      {% csrf_token %}
+
+      {% if form.non_field_errors %}
+      <div class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        {{ form.non_field_errors }}
+      </div>
+      {% endif %}
+
+      <div>
+        <label for="{{ form.visit_type.id_for_label }}" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-stone-600">
+          {{ form.visit_type.label }}
+        </label>
+        {{ form.visit_type }}
+        {% if form.visit_type.errors %}
+        <p class="mt-1 text-xs text-red-700">{{ form.visit_type.errors|join:", " }}</p>
+        {% endif %}
+      </div>
+
+      <div>
+        <label for="{{ form.visit_code.id_for_label }}" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-stone-600">
+          {{ form.visit_code.label }}
+        </label>
+        {{ form.visit_code }}
+        <p class="mt-1 text-xs text-stone-500">{{ form.visit_code.help_text }} (Suggestion : {{ suggested_code }})</p>
+        {% if form.visit_code.errors %}
+        <p class="mt-1 text-xs text-red-700">{{ form.visit_code.errors|join:", " }}</p>
+        {% endif %}
+      </div>
+
+      <div>
+        <label for="{{ form.weather_conditions.id_for_label }}" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-stone-600">
+          {{ form.weather_conditions.label }}
+        </label>
+        {{ form.weather_conditions }}
+        {% if form.weather_conditions.errors %}
+        <p class="mt-1 text-xs text-red-700">{{ form.weather_conditions.errors|join:", " }}</p>
+        {% endif %}
+      </div>
+
+      <label class="flex cursor-pointer items-center gap-3 rounded-xl border border-sand bg-ivory/70 p-3.5">
+        {{ form.start_immediately }}
+        <span class="text-sm font-medium text-graphite">{{ form.start_immediately.label }}</span>
+      </label>
+
+      <div class="flex flex-col gap-3 pt-2 sm:flex-row sm:items-center">
+        <button type="submit" class="inline-flex w-full items-center justify-center rounded-xl bg-forest px-5 py-3 text-sm font-semibold text-ivory transition hover:bg-forest-dark sm:w-auto">
+          Créer la visite
+        </button>
+        <a href="{% url 'properties:detail' property.id %}?tab=visits" class="inline-flex items-center justify-center rounded-xl border border-sand bg-white px-4 py-3 text-sm font-medium text-stone-600 hover:text-forest">
+          Annuler
+        </a>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}

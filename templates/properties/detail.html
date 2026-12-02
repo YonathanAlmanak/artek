@@ -5,8 +5,8 @@
 {% block content %}
 <div class="space-y-6">
   <!-- En-tête patrimonial -->
-  <section class="rounded-2xl border border-sand bg-white p-6 shadow-sm sm:p-8">
-    <div class="flex flex-col justify-between gap-6 lg:flex-row lg:items-start">
+  <section class="rounded-2xl border border-sand bg-white p-5 shadow-sm sm:p-8">
+    <div class="flex flex-col justify-between gap-5 lg:flex-row lg:items-start">
       <div class="space-y-2">
         <div class="flex flex-wrap items-center gap-2.5">
           <span class="text-xs font-semibold uppercase tracking-widest text-champagne">{{ property.reference_code }}</span>
@@ -21,38 +21,60 @@
         <p class="text-sm text-stone-500">{{ property.address_line1 }} • {{ property.municipality }}</p>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2.5">
-        <span class="inline-flex items-center gap-1.5 rounded-full border border-forest/20 bg-forest/5 px-3 py-1 text-xs font-medium text-forest">
-          <span class="h-1.5 w-1.5 rounded-full bg-forest"></span>
-          {{ property.get_status_display }}
-        </span>
-        <span class="inline-flex items-center rounded-full border border-champagne/40 bg-champagne/10 px-3 py-1 text-xs font-medium text-graphite">
-          État : {{ property.get_health_status_display }}
-        </span>
-        <a href="{% url 'accounts:participants-directory' property.id %}" class="inline-flex items-center rounded-lg border border-sand bg-ivory px-3 py-1.5 text-xs font-medium text-graphite transition hover:border-forest hover:text-forest">
-          Participants
-        </a>
+      <div class="flex flex-col gap-3 sm:items-end">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="inline-flex items-center gap-1.5 rounded-full border border-forest/20 bg-forest/5 px-3 py-1 text-xs font-medium text-forest">
+            <span class="h-1.5 w-1.5 rounded-full bg-forest"></span>
+            {{ property.get_status_display }}
+          </span>
+          <span class="inline-flex items-center rounded-full border border-champagne/40 bg-champagne/10 px-3 py-1 text-xs font-medium text-graphite">
+            État : {{ property.get_health_status_display }}
+          </span>
+          <a href="{% url 'accounts:participants-directory' property.id %}" class="inline-flex items-center rounded-lg border border-sand bg-ivory px-3 py-1.5 text-xs font-medium text-graphite transition hover:border-forest hover:text-forest">
+            Participants
+          </a>
+        </div>
+
+        {% if can_conduct_visit %}
+        <div class="flex flex-wrap items-center gap-2">
+          {% if active_visit %}
+          <a
+            href="{% url 'inspections:visit-detail' active_visit.id %}"
+            class="inline-flex items-center justify-center rounded-lg bg-forest px-4 py-2 text-xs font-medium text-ivory transition hover:bg-forest-dark"
+          >
+            Reprendre la visite ({{ active_visit.visit_code }})
+          </a>
+          <a
+            href="{% url 'inspections:visit-create' property.id %}"
+            class="inline-flex items-center justify-center rounded-lg border border-sand bg-ivory px-3.5 py-2 text-xs font-medium text-graphite transition hover:border-forest hover:text-forest"
+          >
+            + Nouvelle visite
+          </a>
+          {% elif property.status == "ONBOARDING" %}
+          <a
+            href="{% url 'inspections:visit-create' property.id %}?type=BSI"
+            class="inline-flex items-center justify-center rounded-lg bg-forest px-4 py-2 text-xs font-medium text-ivory transition hover:bg-forest-dark"
+          >
+            Lancer le BSI
+          </a>
+          {% else %}
+          <a
+            href="{% url 'inspections:visit-create' property.id %}"
+            class="inline-flex items-center justify-center rounded-lg bg-forest px-4 py-2 text-xs font-medium text-ivory transition hover:bg-forest-dark"
+          >
+            + Nouvelle visite
+          </a>
+          {% endif %}
+        </div>
+        {% endif %}
       </div>
     </div>
 
-    <!-- Indicateurs rapides -->
-    <div class="mt-6 grid grid-cols-3 gap-3 border-t border-sand pt-5 sm:max-w-lg">
-      <div>
-        <p class="text-[11px] font-medium uppercase tracking-wider text-stone-400">Bâtiments</p>
-        <p class="mt-0.5 text-lg font-semibold text-graphite">{{ buildings_count }}</p>
-      </div>
-      <div>
-        <p class="text-[11px] font-medium uppercase tracking-wider text-stone-400">Composantes</p>
-        <p class="mt-0.5 text-lg font-semibold text-graphite">{{ components_count }}</p>
-      </div>
-      <div>
-        <p class="text-[11px] font-medium uppercase tracking-wider text-stone-400">Équipements</p>
-        <p class="mt-0.5 text-lg font-semibold text-graphite">{{ equipments_count }}</p>
-      </div>
-    </div>
+    <!-- Indicateurs rapides (mis à jour dynamiquement par HTMX OOB) -->
+    {% include "properties/partials/quick_counters.html" with oob=False %}
   </section>
 
-  <!-- Barre d'onglets HTMX -->
+  <!-- Barre d'onglets HTMX avec persistance d'URL -->
   <nav id="property-tabs" aria-label="Sections du dossier patrimonial" class="flex gap-1.5 overflow-x-auto border-b border-sand pb-px">
     {% with base_tab_cls="property-tab-btn whitespace-nowrap rounded-t-lg border-b-2 border-transparent px-4 py-2.5 text-sm font-medium transition focus:outline-none" %}
     <button
@@ -61,9 +83,21 @@
       hx-get="{% url 'properties:tab' property.id 'portrait' %}"
       hx-target="#property-tab-panel"
       hx-swap="innerHTML"
+      hx-push-url="{% url 'properties:detail' property.id %}?tab=portrait"
       class="{{ base_tab_cls }} {% if active_tab == 'portrait' %}border-forest bg-white text-forest{% else %}text-stone-600 hover:bg-white hover:text-forest{% endif %}"
     >
       Portrait &amp; Histoire
+    </button>
+    <button
+      type="button"
+      data-tab="visits"
+      hx-get="{% url 'properties:tab' property.id 'visits' %}"
+      hx-target="#property-tab-panel"
+      hx-swap="innerHTML"
+      hx-push-url="{% url 'properties:detail' property.id %}?tab=visits"
+      class="{{ base_tab_cls }} {% if active_tab == 'visits' %}border-forest bg-white text-forest{% else %}text-stone-600 hover:bg-white hover:text-forest{% endif %}"
+    >
+      {% if can_conduct_visit %}Visites &amp; BSI{% else %}Rapports de visite{% endif %}
     </button>
     <button
       type="button"
@@ -71,6 +105,7 @@
       hx-get="{% url 'properties:tab' property.id 'structures' %}"
       hx-target="#property-tab-panel"
       hx-swap="innerHTML"
+      hx-push-url="{% url 'properties:detail' property.id %}?tab=structures"
       class="{{ base_tab_cls }} {% if active_tab == 'structures' %}border-forest bg-white text-forest{% else %}text-stone-600 hover:bg-white hover:text-forest{% endif %}"
     >
       Bâtiments &amp; Espaces
@@ -81,6 +116,7 @@
       hx-get="{% url 'properties:tab' property.id 'components' %}"
       hx-target="#property-tab-panel"
       hx-swap="innerHTML"
+      hx-push-url="{% url 'properties:detail' property.id %}?tab=components"
       class="{{ base_tab_cls }} {% if active_tab == 'components' %}border-forest bg-white text-forest{% else %}text-stone-600 hover:bg-white hover:text-forest{% endif %}"
     >
       Composantes
@@ -91,6 +127,7 @@
       hx-get="{% url 'properties:tab' property.id 'equipments' %}"
       hx-target="#property-tab-panel"
       hx-swap="innerHTML"
+      hx-push-url="{% url 'properties:detail' property.id %}?tab=equipments"
       class="{{ base_tab_cls }} {% if active_tab == 'equipments' %}border-forest bg-white text-forest{% else %}text-stone-600 hover:bg-white hover:text-forest{% endif %}"
     >
       Équipements
@@ -101,6 +138,7 @@
       hx-get="{% url 'properties:tab' property.id 'profile' %}"
       hx-target="#property-tab-panel"
       hx-swap="innerHTML"
+      hx-push-url="{% url 'properties:detail' property.id %}?tab=profile"
       class="{{ base_tab_cls }} {% if active_tab == 'profile' %}border-forest bg-white text-forest{% else %}text-stone-600 hover:bg-white hover:text-forest{% endif %}"
     >
       {% if can_edit_property %}Profil D01–D13{% else %}Caractéristiques{% endif %}
@@ -111,6 +149,7 @@
       hx-get="{% url 'properties:tab' property.id 'timeline' %}"
       hx-target="#property-tab-panel"
       hx-swap="innerHTML"
+      hx-push-url="{% url 'properties:detail' property.id %}?tab=timeline"
       class="{{ base_tab_cls }} {% if active_tab == 'timeline' %}border-forest bg-white text-forest{% else %}text-stone-600 hover:bg-white hover:text-forest{% endif %}"
     >
       Chronologie
@@ -122,6 +161,7 @@
       hx-get="{% url 'properties:tab' property.id 'internal_notes' %}"
       hx-target="#property-tab-panel"
       hx-swap="innerHTML"
+      hx-push-url="{% url 'properties:detail' property.id %}?tab=internal_notes"
       class="{{ base_tab_cls }} {% if active_tab == 'internal_notes' %}border-graphite bg-white text-graphite{% else %}text-stone-600 hover:bg-white hover:text-graphite{% endif %}"
     >
       Notes internes 🔒
@@ -137,15 +177,38 @@
 </div>
 
 <script>
-  document.getElementById("property-tabs")?.addEventListener("click", function (evt) {
-    const btn = evt.target.closest(".property-tab-btn");
-    if (!btn) return;
-    this.querySelectorAll(".property-tab-btn").forEach(function (el) {
-      el.classList.remove("border-forest", "border-graphite", "bg-white", "text-forest", "text-graphite");
-      el.classList.add("border-transparent", "text-stone-600");
+  (function () {
+    const nav = document.getElementById("property-tabs");
+    if (!nav) return;
+
+    function highlightTab(tabName) {
+      nav.querySelectorAll(".property-tab-btn").forEach(function (el) {
+        el.classList.remove("border-forest", "border-graphite", "bg-white", "text-forest", "text-graphite");
+        el.classList.add("border-transparent", "text-stone-600");
+        if (el.dataset.tab === tabName) {
+          el.classList.remove("border-transparent", "text-stone-600");
+          el.classList.add(
+            "bg-white",
+            tabName === "internal_notes" ? "border-graphite" : "border-forest",
+            tabName === "internal_notes" ? "text-graphite" : "text-forest"
+          );
+        }
+      });
+    }
+
+    nav.addEventListener("click", function (evt) {
+      const btn = evt.target.closest(".property-tab-btn");
+      if (btn) highlightTab(btn.dataset.tab);
     });
-    btn.classList.remove("border-transparent", "text-stone-600");
-    btn.classList.add("bg-white", btn.dataset.tab === "internal_notes" ? "border-graphite" : "border-forest", btn.dataset.tab === "internal_notes" ? "text-graphite" : "text-forest");
-  });
+
+    document.body.addEventListener("htmx:afterSwap", function (evt) {
+      if (evt.detail.target && evt.detail.target.id === "property-tab-panel") {
+        const reqPath = evt.detail.pathInfo && evt.detail.pathInfo.requestPath;
+        if (!reqPath) return;
+        const match = reqPath.match(/\/tabs\/([^/?]+)/);
+        if (match && match[1]) highlightTab(match[1]);
+      }
+    });
+  })();
 </script>
 {% endblock %}
