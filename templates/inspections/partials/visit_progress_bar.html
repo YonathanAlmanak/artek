@@ -1,0 +1,13 @@
+<div
+  id="visit-progress-bar"
+  {% if oob %}hx-swap-oob="true"{% endif %}
+  class="mt-4 border-t border-sand pt-3"
+>
+  <div class="flex items-center justify-between text-xs text-stone-600">
+    <span>Avancement grille ({{ recorded_points_count }} / {{ visit.expected_points_count }} points)</span>
+    <span class="font-semibold text-forest">{{ completion_pct }} %</span>
+  </div>
+  <div class="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-ivory">
+    <div class="h-full rounded-full bg-forest transition-all" style="width: {{ completion_pct }}%;"></div>
+  </div>
+</div>

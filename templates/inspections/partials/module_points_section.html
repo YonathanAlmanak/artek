@@ -1,0 +1,26 @@
+<section
+  id="section-module-points"
+  {% if oob %}hx-swap-oob="true"{% endif %}
+  class="space-y-3"
+>
+  <div class="flex items-center justify-between gap-2">
+    <h2 class="text-sm font-semibold uppercase tracking-wider text-champagne">
+      Section D — Modules actifs ({{ module_point_rows|length }})
+    </h2>
+    <a href="#section-profile-d" class="text-xs font-medium text-forest hover:underline">
+      Ajuster D01–D13 ↑
+    </a>
+  </div>
+
+  {% if module_point_rows %}
+  <div class="space-y-2.5">
+    {% for row in module_point_rows %}
+    {% include "inspections/partials/point_card.html" with include_oob_progress=False %}
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="rounded-2xl border border-sand bg-white p-5 text-sm text-stone-600 shadow-sm">
+    Aucun module MVP actif sur cette propriété. Cochez les modules applicables dans la Section B ci-dessus pour les faire apparaître immédiatement.
+  </div>
+  {% endif %}
+</section>

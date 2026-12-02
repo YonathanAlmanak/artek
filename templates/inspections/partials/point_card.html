@@ -1,0 +1,101 @@
+<article
+  id="point-card-{{ row.point.code }}"
+  class="rounded-2xl border {% if row.observation and row.observation.severity == 'SAFETY' %}border-red-300 bg-red-50/30{% elif row.observation and row.observation.severity == 'DEFECT' %}border-amber-300 bg-amber-50/20{% else %}border-sand bg-white{% endif %} p-4 shadow-sm"
+>
+  <div class="flex items-start justify-between gap-3">
+    <div class="min-w-0">
+      <a
+        href="{% url 'inspections:visit-point-detail' visit_obj.id row.point.code %}"
+        class="text-sm font-semibold text-graphite hover:text-forest"
+      >
+        <span class="text-champagne">{{ row.point.code }}</span> — {{ row.point.title }}
+      </a>
+      {% if row.point.guidance %}
+      <p class="mt-0.5 text-xs text-stone-500">{{ row.point.guidance }}</p>
+      {% endif %}
+    </div>
+
+    <div class="flex shrink-0 items-center gap-2">
+      {% if row.observation %}
+      <span class="rounded-full {% if row.observation.severity == 'SAFETY' %}bg-red-100 text-red-800{% elif row.observation.severity == 'DEFECT' %}bg-amber-100 text-amber-900{% elif row.observation.severity == 'INDICE' %}bg-champagne/25 text-graphite{% elif row.observation.severity == 'RAS' %}bg-forest/10 text-forest{% else %}bg-stone-100 text-stone-600{% endif %} px-2.5 py-0.5 text-xs font-semibold">
+        {{ row.observation.severity_display }}
+      </span>
+      {% else %}
+      <span class="rounded-full bg-ivory px-2.5 py-0.5 text-xs font-medium text-stone-500">
+        Non saisi
+      </span>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if row.previous %}
+  <div class="mt-2.5 rounded-xl border border-sand/80 bg-ivory/80 px-3 py-2 text-xs text-stone-600">
+    <span class="font-semibold text-stone-500">Visite précédente ({{ row.previous.previous_visit_code }}) — {{ row.previous.severity_display }} :</span>
+    {{ row.previous.note|default:"Sans note détaillée."|truncatechars:140 }}
+  </div>
+  {% endif %}
+
+  {% if feedback_message %}
+  <p class="mt-2 text-xs font-medium text-forest">✓ {{ feedback_message }}</p>
+  {% endif %}
+  {% if conflict_message %}
+  <p class="mt-2 rounded-lg bg-red-50 px-2.5 py-1.5 text-xs font-medium text-red-700">{{ conflict_message }}</p>
+  {% endif %}
+
+  {% if can_conduct_visit and not is_locked %}
+  <!-- Qualification 1-tap rapide au pouce -->
+  <div class="mt-3 flex flex-wrap gap-1.5">
+    {% for opt in severity_options %}
+    <form
+      method="post"
+      action="{% url 'inspections:visit-point-save' visit_obj.id row.point.code %}"
+      hx-post="{% url 'inspections:visit-point-save' visit_obj.id row.point.code %}"
+      hx-target="#point-card-{{ row.point.code }}"
+      hx-swap="outerHTML"
+      hx-disabled-elt="find button"
+      class="inline"
+    >
+      {% csrf_token %}
+      <input type="hidden" name="quick_mode" value="1">
+      <input type="hidden" name="severity" value="{{ opt.value }}">
+      <input type="hidden" name="space" value="{{ selected_space_id|default:'' }}" class="context-space-input">
+      {% if row.observation %}
+      <input type="hidden" name="expected_revision" value="{{ row.observation.revision }}">
+      {% endif %}
+      <button
+        type="submit"
+        class="severity-pill-btn min-h-[36px] rounded-full border px-3 py-1 text-xs font-medium transition disabled:opacity-50 {% if row.observation and row.observation.severity == opt.value %}{% if opt.value == 'SAFETY' %}border-red-700 bg-red-700 text-white{% elif opt.value == 'DEFECT' %}border-amber-700 bg-amber-700 text-white{% else %}border-forest bg-forest text-ivory{% endif %}{% else %}border-sand bg-ivory text-graphite hover:border-forest hover:text-forest{% endif %}"
+      >
+        {{ opt.label }}
+      </button>
+    </form>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if row.observation and row.observation.note %}
+  <p class="mt-2.5 rounded-lg bg-ivory px-3 py-2 text-xs text-graphite">{{ row.observation.note }}</p>
+  {% endif %}
+
+  <div class="mt-3 flex items-center justify-between border-t border-sand/70 pt-2.5 text-xs">
+    <span class="text-stone-400">
+      {% if row.observation %}
+        {% if row.observation.visibility == "INTERNAL_ONLY" %}🔒 Interne uniquement · {% endif %}rév. {{ row.observation.revision }}
+      {% else %}
+        Prêt pour qualification
+      {% endif %}
+    </span>
+    <a
+      href="{% url 'inspections:visit-point-detail' visit_obj.id row.point.code %}{% if selected_space_id %}?space={{ selected_space_id }}{% endif %}"
+      data-point-link
+      data-base-href="{% url 'inspections:visit-point-detail' visit_obj.id row.point.code %}"
+      class="font-medium text-forest hover:underline"
+    >
+      {% if row.observation %}Modifier / Documenter →{% else %}Documenter →{% endif %}
+    </a>
+  </div>
+</article>
+
+{% if include_oob_progress %}
+{% include "inspections/partials/visit_progress_bar.html" with oob=True %}
+{% endif %}

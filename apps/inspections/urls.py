@@ -10,9 +10,14 @@ from apps.inspections.api_views import (
     media_upload_status_view,
 )
 from apps.inspections.views import (
+    visit_adhoc_observation_create_view,
     visit_create_view,
     visit_detail_view,
     visit_list_view,
+    visit_observation_edit_view,
+    visit_point_detail_view,
+    visit_point_save_view,
+    visit_profile_update_view,
     visit_start_view,
 )
 
@@ -38,6 +43,31 @@ urlpatterns = [
         "visits/<uuid:visit_id>/start/",
         visit_start_view,
         name="visit-start",
+    ),
+    path(
+        "visits/<uuid:visit_id>/points/<str:point_code>/",
+        visit_point_detail_view,
+        name="visit-point-detail",
+    ),
+    path(
+        "visits/<uuid:visit_id>/points/<str:point_code>/save/",
+        visit_point_save_view,
+        name="visit-point-save",
+    ),
+    path(
+        "visits/<uuid:visit_id>/observations/adhoc/",
+        visit_adhoc_observation_create_view,
+        name="visit-adhoc-create",
+    ),
+    path(
+        "visits/<uuid:visit_id>/observations/<uuid:observation_id>/edit/",
+        visit_observation_edit_view,
+        name="visit-observation-edit",
+    ),
+    path(
+        "visits/<uuid:visit_id>/profile/",
+        visit_profile_update_view,
+        name="visit-profile-update",
     ),
     path(
         "api/media/uploads/init/",

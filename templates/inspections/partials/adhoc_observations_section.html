@@ -1,0 +1,155 @@
+<section id="adhoc-observations-section" class="space-y-4 rounded-2xl border border-sand bg-white p-5 shadow-sm">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div>
+      <p class="text-xs font-semibold uppercase tracking-widest text-champagne">Hors code de grille</p>
+      <h2 class="mt-0.5 text-base font-semibold text-graphite">Observations ponctuelles ({{ adhoc_observations|length }})</h2>
+    </div>
+  </div>
+
+  {% if feedback_message %}
+  <p class="rounded-xl border border-forest/25 bg-forest/5 px-3.5 py-2 text-xs font-medium text-forest">
+    ✓ {{ feedback_message }}
+  </p>
+  {% endif %}
+  {% if conflict_message %}
+  <p class="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-medium text-red-700">
+    {{ conflict_message }}
+  </p>
+  {% endif %}
+
+  {% if adhoc_observations %}
+  <div class="space-y-2.5">
+    {% for obs in adhoc_observations %}
+    <article class="rounded-xl border border-sand bg-ivory/60 p-4">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <h3 class="text-sm font-semibold text-graphite">{{ obs.title }}</h3>
+          <p class="mt-0.5 text-xs text-stone-500">
+            {% if obs.space_name %}Espace : {{ obs.space_name }}{% endif %}
+            {% if obs.component_name %}{% if obs.space_name %} • {% endif %}Composante : {{ obs.component_name }}{% endif %}
+            {% if obs.equipment_name %}{% if obs.space_name or obs.component_name %} • {% endif %}Équipement : {{ obs.equipment_name }}{% endif %}
+          </p>
+        </div>
+        <span class="shrink-0 rounded-full {% if obs.severity == 'SAFETY' %}bg-red-100 text-red-800{% elif obs.severity == 'DEFECT' %}bg-amber-100 text-amber-900{% elif obs.severity == 'INDICE' %}bg-champagne/25 text-graphite{% else %}bg-forest/10 text-forest{% endif %} px-2.5 py-0.5 text-xs font-semibold">
+          {{ obs.severity_display }}
+        </span>
+      </div>
+      {% if obs.note %}
+      <p class="mt-2 text-xs text-graphite">{{ obs.note }}</p>
+      {% endif %}
+      {% if obs.internal_note %}
+      <p class="mt-2 rounded-lg border-l-2 border-graphite bg-white px-2.5 py-1.5 text-xs text-stone-700">
+        🔒 {{ obs.internal_note }}
+      </p>
+      {% endif %}
+      {% if can_conduct_visit %}
+      <div class="mt-2.5 flex items-center justify-between border-t border-sand/70 pt-2 text-xs">
+        <span class="text-stone-400">
+          {% if obs.visibility == "INTERNAL_ONLY" %}🔒 Interne · {% endif %}rév. {{ obs.revision }}
+        </span>
+        <a
+          href="{% url 'inspections:visit-observation-edit' visit_obj.id obs.id %}"
+          class="font-medium text-forest hover:underline"
+        >
+          Modifier →
+        </a>
+      </div>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="text-xs text-stone-500">
+    Aucune observation ponctuelle enregistrée sur cette visite.
+  </p>
+  {% endif %}
+
+  {% if can_conduct_visit %}
+    {% if has_adhoc_targets %}
+    <details class="rounded-xl border border-sand bg-ivory/40 p-4" {% if adhoc_form.errors %}open{% endif %}>
+      <summary class="cursor-pointer text-sm font-semibold text-forest">
+        + Ajouter une observation ponctuelle
+      </summary>
+      <form
+        method="post"
+        action="{% url 'inspections:visit-adhoc-create' visit_obj.id %}"
+        hx-post="{% url 'inspections:visit-adhoc-create' visit_obj.id %}"
+        hx-target="#adhoc-observations-section"
+        hx-swap="outerHTML"
+        hx-disabled-elt="find button[type='submit']"
+        class="mt-4 space-y-4"
+      >
+        {% csrf_token %}
+        {% if adhoc_form.non_field_errors %}
+        <div class="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs text-red-700">
+          {{ adhoc_form.non_field_errors }}
+        </div>
+        {% endif %}
+
+        <div class="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label for="{{ adhoc_form.title.id_for_label }}" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-stone-600">{{ adhoc_form.title.label }}</label>
+            {{ adhoc_form.title }}
+            {% if adhoc_form.title.errors %}<p class="mt-1 text-xs text-red-700">{{ adhoc_form.title.errors|join:", " }}</p>{% endif %}
+          </div>
+          <div>
+            <label for="{{ adhoc_form.severity.id_for_label }}" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-stone-600">{{ adhoc_form.severity.label }}</label>
+            {{ adhoc_form.severity }}
+            {% if adhoc_form.severity.errors %}<p class="mt-1 text-xs text-red-700">{{ adhoc_form.severity.errors|join:", " }}</p>{% endif %}
+          </div>
+        </div>
+
+        <div class="grid gap-3 sm:grid-cols-3">
+          <div>
+            <label for="{{ adhoc_form.space.id_for_label }}" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-stone-500">{{ adhoc_form.space.label }}</label>
+            {{ adhoc_form.space }}
+          </div>
+          <div>
+            <label for="{{ adhoc_form.component.id_for_label }}" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-stone-500">{{ adhoc_form.component.label }}</label>
+            {{ adhoc_form.component }}
+          </div>
+          <div>
+            <label for="{{ adhoc_form.equipment.id_for_label }}" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-stone-500">{{ adhoc_form.equipment.label }}</label>
+            {{ adhoc_form.equipment }}
+          </div>
+        </div>
+        <p class="text-[11px] text-stone-500">Sélectionnez au moins un espace, une composante ou un équipement (sans rattachement artificiel à un point C01–C23).</p>
+
+        <div class="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label for="{{ adhoc_form.note.id_for_label }}" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-forest">{{ adhoc_form.note.label }}</label>
+            {{ adhoc_form.note }}
+          </div>
+          <div>
+            <label for="{{ adhoc_form.recommendation.id_for_label }}" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-forest">{{ adhoc_form.recommendation.label }}</label>
+            {{ adhoc_form.recommendation }}
+          </div>
+        </div>
+
+        <div class="rounded-xl border-l-4 border-graphite bg-white p-3.5 space-y-2">
+          <label for="{{ adhoc_form.internal_note.id_for_label }}" class="block text-xs font-semibold uppercase tracking-wider text-stone-600">{{ adhoc_form.internal_note.label }}</label>
+          {{ adhoc_form.internal_note }}
+        </div>
+
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div class="sm:w-72">
+            <label for="{{ adhoc_form.visibility.id_for_label }}" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-stone-500">{{ adhoc_form.visibility.label }}</label>
+            {{ adhoc_form.visibility }}
+          </div>
+          <button
+            type="submit"
+            class="inline-flex items-center justify-center rounded-xl bg-forest px-5 py-2.5 text-xs font-semibold text-ivory transition hover:bg-forest-dark disabled:opacity-50"
+          >
+            Enregistrer le constat ponctuel
+          </button>
+        </div>
+      </form>
+    </details>
+    {% else %}
+    <div class="rounded-xl border border-sand bg-ivory px-4 py-3 text-xs text-stone-600">
+      Pour rattacher une observation ponctuelle, ajoutez d'abord au moins un espace, une composante ou un équipement dans le
+      <a href="{% url 'properties:detail' property.id %}?tab=structures" class="font-semibold text-forest underline">dossier de la propriété</a>.
+    </div>
+    {% endif %}
+  {% endif %}
+</section>

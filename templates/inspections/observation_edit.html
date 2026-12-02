@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+
+{% block title %}Modifier constat — {{ visit_obj.visit_code }} — ARTEC{% endblock %}
+
+{% block content %}
+<div class="mx-auto max-w-2xl space-y-5">
+  <div class="flex items-center justify-between gap-3 text-xs">
+    <a href="{% url 'inspections:visit-detail' visit_obj.id %}#adhoc-observations-section" class="font-semibold text-forest hover:underline">
+      ← Retour à la visite {{ visit_obj.visit_code }}
+    </a>
+    <span class="text-stone-500">{{ property.name }} · rév. {{ observation.revision }}</span>
+  </div>
+
+  <section class="rounded-2xl border border-sand bg-white p-6 shadow-sm">
+    <p class="text-xs font-semibold uppercase tracking-widest text-champagne">Observation ponctuelle</p>
+    <h1 class="mt-1 text-xl font-semibold text-graphite">Modifier le constat</h1>
+
+    {% if feedback_message %}
+    <div role="status" class="mt-4 rounded-xl border border-forest/30 bg-forest/5 px-4 py-3 text-sm font-medium text-forest">
+      ✓ {{ feedback_message }}
+    </div>
+    {% endif %}
+
+    {% if conflict_message %}
+    <div role="alert" class="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+      {{ conflict_message }}
+    </div>
+    {% endif %}
+
+    <form method="post" action="{% url 'inspections:visit-observation-edit' visit_obj.id observation.id %}" class="mt-5 space-y-4">
+      {% csrf_token %}
+      {{ form.expected_revision }}
+
+      {% if form.non_field_errors %}
+      <div class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
+        {{ form.non_field_errors }}
+      </div>
+      {% endif %}
+
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label for="{{ form.title.id_for_label }}" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-stone-600">{{ form.title.label }}</label>
+          {{ form.title }}
+          {% if form.title.errors %}<p class="mt-1 text-xs text-red-700">{{ form.title.errors|join:", " }}</p>{% endif %}
+        </div>
+        <div>
+          <label for="{{ form.severity.id_for_label }}" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-stone-600">{{ form.severity.label }}</label>
+          {{ form.severity }}
+        </div>
+      </div>
+
+      <div class="grid gap-3 sm:grid-cols-3">
+        <div>
+          <label for="{{ form.space.id_for_label }}" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-stone-500">{{ form.space.label }}</label>
+          {{ form.space }}
+        </div>
+        <div>
+          <label for="{{ form.component.id_for_label }}" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-stone-500">{{ form.component.label }}</label>
+          {{ form.component }}
+        </div>
+        <div>
+          <label for="{{ form.equipment.id_for_label }}" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-stone-500">{{ form.equipment.label }}</label>
+          {{ form.equipment }}
+        </div>
+      </div>
+
+      <div>
+        <label for="{{ form.note.id_for_label }}" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-forest">{{ form.note.label }}</label>
+        {{ form.note }}
+      </div>
+
+      <div>
+        <label for="{{ form.recommendation.id_for_label }}" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-forest">{{ form.recommendation.label }}</label>
+        {{ form.recommendation }}
+      </div>
+
+      <div class="rounded-xl border-l-4 border-graphite bg-ivory p-4 space-y-2">
+        <label for="{{ form.internal_note.id_for_label }}" class="block text-xs font-semibold uppercase tracking-wider text-graphite">{{ form.internal_note.label }}</label>
+        {{ form.internal_note }}
+      </div>
+
+      <div>
+        <label for="{{ form.visibility.id_for_label }}" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-stone-500">{{ form.visibility.label }}</label>
+        {{ form.visibility }}
+      </div>
+
+      {% if not is_locked %}
+      <div class="flex flex-wrap items-center gap-3 pt-2">
+        <button type="submit" class="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-forest px-5 py-2.5 text-sm font-semibold text-ivory transition hover:bg-forest-dark">
+          Enregistrer les modifications
+        </button>
+        <a href="{% url 'inspections:visit-detail' visit_obj.id %}#adhoc-observations-section" class="text-sm text-stone-600 hover:text-forest">
+          Retour à la visite
+        </a>
+      </div>
+      {% endif %}
+    </form>
+  </section>
+</div>
+{% endblock %}

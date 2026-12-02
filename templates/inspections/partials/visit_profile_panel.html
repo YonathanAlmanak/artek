@@ -1,0 +1,93 @@
+<section id="section-profile-d" class="rounded-2xl border border-sand bg-white p-5 shadow-sm">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div>
+      <p class="text-xs font-semibold uppercase tracking-widest text-champagne">Section B — Aiguillages</p>
+      <h2 class="mt-0.5 text-base font-semibold text-graphite">Profil technique D01–D13</h2>
+    </div>
+    <span class="rounded-full bg-ivory px-3 py-1 text-xs font-medium text-forest">
+      {{ active_feature_count }} activé(s)
+    </span>
+  </div>
+
+  {% if feedback_message %}
+  <p class="mt-3 rounded-xl border border-forest/25 bg-forest/5 px-3.5 py-2 text-xs font-medium text-forest">
+    ✓ {{ feedback_message }}
+  </p>
+  {% endif %}
+  {% if conflict_message %}
+  <p class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-medium text-red-700">
+    {{ conflict_message }}
+  </p>
+  {% endif %}
+
+  {% if can_edit_profile %}
+  <form
+    method="post"
+    action="{% url 'inspections:visit-profile-update' visit_obj.id %}"
+    hx-post="{% url 'inspections:visit-profile-update' visit_obj.id %}"
+    hx-target="#section-profile-d"
+    hx-swap="outerHTML"
+    hx-disabled-elt="find button[type='submit']"
+    class="mt-4 space-y-4"
+  >
+    {% csrf_token %}
+    <div>
+      <p class="text-xs font-semibold uppercase tracking-wider text-forest">Modules MVP actifs dans la grille (6)</p>
+      <div class="mt-2 grid gap-2 sm:grid-cols-2">
+        {% for item in mvp_features %}
+        <label class="flex cursor-pointer items-start gap-2.5 rounded-xl border border-sand bg-ivory/60 p-3 hover:border-forest">
+          <input
+            type="checkbox"
+            name="active_feature_codes"
+            value="{{ item.spec.code }}"
+            {% if item.active %}checked{% endif %}
+            class="mt-0.5 h-4 w-4 accent-forest"
+          >
+          <span class="text-xs text-graphite">
+            <strong class="text-champagne">{{ item.spec.code }}</strong> — {{ item.spec.label }}
+          </span>
+        </label>
+        {% endfor %}
+      </div>
+    </div>
+
+    <details class="rounded-xl border border-sand/80 bg-ivory/40 p-3">
+      <summary class="cursor-pointer text-xs font-semibold uppercase tracking-wider text-stone-500">
+        Modules Vague 2 planifiés (7) — enregistrés sur le dossier (hors grille MVP actuelle)
+      </summary>
+      <div class="mt-3 grid gap-2 sm:grid-cols-2">
+        {% for item in wave2_features %}
+        <label class="flex cursor-pointer items-start gap-2.5 rounded-lg border border-sand/70 bg-white p-2.5">
+          <input
+            type="checkbox"
+            name="active_feature_codes"
+            value="{{ item.spec.code }}"
+            {% if item.active %}checked{% endif %}
+            class="mt-0.5 h-4 w-4 accent-forest"
+          >
+          <span class="text-xs text-stone-600">
+            <strong>{{ item.spec.code }}</strong> — {{ item.spec.label }}
+          </span>
+        </label>
+        {% endfor %}
+      </div>
+    </details>
+
+    <button
+      type="submit"
+      class="inline-flex items-center justify-center rounded-xl bg-forest px-4 py-2.5 text-xs font-semibold text-ivory transition hover:bg-forest-dark disabled:opacity-50"
+    >
+      Mettre à jour les modules de la visite
+    </button>
+  </form>
+  {% else %}
+  <p class="mt-3 text-xs text-stone-500">
+    Profil verrouillé (visite validée/archivée ou droits insuffisants).
+  </p>
+  {% endif %}
+</section>
+
+{% if include_oob_updates %}
+{% include "inspections/partials/module_points_section.html" with oob=True %}
+{% include "inspections/partials/visit_progress_bar.html" with oob=True %}
+{% endif %}

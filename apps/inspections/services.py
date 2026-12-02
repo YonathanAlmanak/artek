@@ -1192,3 +1192,182 @@ def create_and_optionally_start_visit(
     if start_immediately:
         visit = start_visit(actor=actor, visit=visit)
     return visit
+
+
+@transaction.atomic
+def save_grid_point_observation(
+    *,
+    actor: User,
+    visit: Visit,
+    inspection_point: InspectionPoint,
+    severity: str,
+    expected_revision: int | None = None,
+    quick_mode: bool = False,
+    space: Space | None = None,
+    note: str = "",
+    recommendation: str = "",
+    internal_note: str = "",
+    visibility: str = VisibilityLevel.OWNER_VISIBLE,
+) -> tuple[Observation, bool]:
+    """
+    Crée ou met à jour l'observation d'un point de grille BSI de façon atomique et sûre :
+    - Ordre de verrouillage anti-deadlock : Visit puis Observation.
+    - Bloque toute mutation sur visite VALIDATED_SHARED / ARCHIVED (LOCKED_VISIT_CONFLICT).
+    - Prévient les doubles soumissions identiques sans expected_revision à la création.
+    - Exige expected_revision cohérent sur modification (REVISION_CONFLICT sans écrasement).
+    - En quick_mode=True sur une observation existante, met à jour uniquement severity
+      sans effacer note, recommendation, internal_note ni visibility.
+    """
+    _require_conduct_visit_permission(actor, visit.property)
+    locked_visit = _lock_visit_for_transition(visit)
+    if locked_visit.status in {VisitStatus.VALIDATED_SHARED, VisitStatus.ARCHIVED}:
+        raise SyncConflictError(
+            "Impossible de saisir ou modifier une observation sur une visite validée ou archivée.",
+            code="LOCKED_VISIT_CONFLICT",
+            entity_type=SyncEntityType.VISIT,
+            entity_id=str(locked_visit.id),
+            current_revision=locked_visit.revision,
+            server_state=_visit_conflict_state(locked_visit),
+        )
+
+    existing = (
+        Observation.objects.select_for_update(of=("self",))
+        .filter(
+            visit=locked_visit,
+            inspection_point=inspection_point,
+            component__isnull=True,
+            equipment__isnull=True,
+        )
+        .first()
+    )
+
+    if existing is None:
+        if expected_revision is not None:
+            raise SyncConflictError(
+                "L'observation attendue n'existe pas sur ce point de grille.",
+                code="REVISION_CONFLICT",
+                entity_type=SyncEntityType.OBSERVATION,
+                expected_revision=expected_revision,
+                current_revision=None,
+                server_state={},
+            )
+        obs = create_observation(
+            actor=actor,
+            prop=locked_visit.property,
+            visit=locked_visit,
+            inspection_point=inspection_point,
+            space=space,
+            severity=severity,
+            note=note,
+            recommendation=recommendation,
+            internal_note=internal_note,
+            visibility=visibility,
+        )
+        return obs, True
+
+    if expected_revision is None:
+        # Tolère uniquement un double-clic identique lors de la création initiale (zéro doublon)
+        same_payload = (
+            existing.severity == severity
+            and (
+                quick_mode
+                or (
+                    existing.space_id == (space.id if space is not None else None)
+                    and existing.note == note
+                    and existing.recommendation == recommendation
+                    and existing.internal_note == internal_note
+                    and existing.visibility == visibility
+                )
+            )
+        )
+        if same_payload:
+            return existing, False
+        raise SyncConflictError(
+            "Ce point a déjà été enregistré depuis un autre écran. Rechargez la version actuelle avant de modifier.",
+            code="REVISION_CONFLICT",
+            entity_type=SyncEntityType.OBSERVATION,
+            entity_id=str(existing.id),
+            client_sync_id=existing.client_sync_id,
+            expected_revision=None,
+            current_revision=existing.revision,
+            server_state=_observation_conflict_state(existing),
+        )
+
+    update_fields: dict[str, Any] = {"severity": severity}
+    if not quick_mode:
+        update_fields.update(
+            {
+                "space": space,
+                "note": note,
+                "recommendation": recommendation,
+                "internal_note": internal_note,
+                "visibility": visibility,
+            }
+        )
+    elif space is not None:
+        update_fields["space"] = space
+
+    updated = update_observation(
+        actor=actor,
+        observation=existing,
+        expected_revision=expected_revision,
+        **update_fields,
+    )
+    return updated, False
+
+
+def get_previous_visit_observations_by_point(
+    *,
+    visit: Visit,
+    include_internal_notes: bool = False,
+) -> dict[str, dict[str, Any]]:
+    """
+    Retourne les observations de grille de la dernière visite validée/archivée antérieure
+    sur la MÊME propriété, indexées par code de point (C01..C23 / D01..D13).
+    - Strictement cloisonné par visit.property_id.
+    - N'inclut jamais aucune visite brouillon (PLANNED / IN_PROGRESS / TO_REVIEW).
+    - Marqué explicitement is_historical_reference=True pour ne jamais se confondre avec l'état courant.
+    """
+    prev_qs = Visit.objects.filter(
+        property_id=visit.property_id,
+        status__in=[VisitStatus.VALIDATED_SHARED, VisitStatus.ARCHIVED],
+    ).exclude(pk=visit.pk)
+    if visit.visited_at is not None:
+        prev_qs = prev_qs.filter(
+            Q(visited_at__isnull=True) | Q(visited_at__lte=visit.visited_at)
+        )
+    previous_visit = prev_qs.order_by("-visited_at", "-published_to_owner_at", "-created_at").first()
+    if previous_visit is None:
+        return {}
+
+    severity_labels = dict(ObservationSeverity.choices)
+    observations = (
+        Observation.objects.select_related("inspection_point", "space")
+        .filter(
+            property_id=visit.property_id,
+            visit=previous_visit,
+            inspection_point__isnull=False,
+        )
+        .order_by("inspection_point__sort_order", "created_at")
+    )
+
+    result: dict[str, dict[str, Any]] = {}
+    for obs in observations:
+        code = obs.inspection_point.code
+        if code in result:
+            continue
+        entry: dict[str, Any] = {
+            "is_historical_reference": True,
+            "previous_visit_id": str(previous_visit.id),
+            "previous_visit_code": previous_visit.visit_code,
+            "previous_visited_at": previous_visit.visited_at or previous_visit.published_to_owner_at,
+            "severity": obs.severity,
+            "severity_display": severity_labels.get(obs.severity, obs.severity),
+            "note": obs.note,
+            "recommendation": obs.recommendation,
+            "space_name": obs.space.name if obs.space_id else "",
+        }
+        if include_internal_notes:
+            entry["internal_note"] = obs.internal_note
+        result[code] = entry
+    return result
