@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+
+{% block title %}Propriétés — ARTEC{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  <div>
+    <p class="text-xs font-semibold uppercase tracking-widest text-champagne">Portefeuille patrimonial</p>
+    <h1 class="mt-1 text-2xl font-semibold text-graphite">Propriétés</h1>
+  </div>
+  <div class="grid gap-4 sm:grid-cols-2">
+    {% for prop in properties %}
+    <a href="{% url 'properties:detail' prop.id %}" class="rounded-2xl border border-sand bg-white p-6 shadow-sm transition hover:border-forest">
+      <div class="flex items-start justify-between">
+        <div>
+          <p class="text-xs font-medium text-champagne">{{ prop.reference_code }}</p>
+          <h2 class="mt-1 text-lg font-semibold text-graphite">{{ prop.name }}</h2>
+          <p class="mt-1 text-sm text-stone-500">{{ prop.municipality }}</p>
+        </div>
+        <span class="rounded-full bg-forest/10 px-2.5 py-1 text-xs font-medium text-forest">{{ prop.get_status_display }}</span>
+      </div>
+    </a>
+    {% empty %}
+    <p class="text-sm text-stone-600">Aucune propriété disponible.</p>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block title %}Participants — {{ property.name }}{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  <div>
+    <p class="text-xs font-semibold uppercase tracking-widest text-champagne">{{ property.reference_code }}</p>
+    <h1 class="mt-1 text-2xl font-semibold text-graphite">Participants habilités — {{ property.name }}</h1>
+  </div>
+  <div class="rounded-2xl border border-sand bg-white p-6 shadow-sm">
+    <ul class="divide-y divide-sand text-sm">
+      {% for m in memberships %}
+      <li class="flex items-center justify-between py-3">
+        <span class="font-medium text-graphite">{{ m.user.get_full_name }}</span>
+        <span class="rounded bg-ivory px-2.5 py-1 text-xs font-medium text-forest">{{ m.role.name }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+</div>
+{% endblock %}

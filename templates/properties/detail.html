@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+
+{% block title %}{{ property.name }} — ARTEC{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  <div class="rounded-2xl border border-sand bg-white p-6 shadow-sm sm:p-8">
+    <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+      <div>
+        <p class="text-xs font-semibold uppercase tracking-widest text-champagne">{{ property.reference_code }}</p>
+        <h1 class="mt-1 text-2xl font-semibold text-graphite">{{ property.name }}</h1>
+        <p class="mt-1 text-sm text-stone-500">{{ property.address_line1 }} • {{ property.municipality }}</p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <span class="rounded-full border border-forest/20 bg-forest/5 px-3 py-1 text-xs font-medium text-forest">
+          {{ property.get_status_display }}
+        </span>
+        <span class="rounded-full border border-champagne/40 bg-champagne/10 px-3 py-1 text-xs font-medium text-graphite">
+          État : {{ property.get_health_status_display }}
+        </span>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid gap-6 lg:grid-cols-2">
+    <section class="rounded-2xl border border-sand bg-white p-6 shadow-sm">
+      <h2 class="text-base font-semibold text-graphite">Volet humain &amp; prise en charge</h2>
+      <p class="mt-3 text-sm leading-relaxed text-stone-600">
+        {{ property.story_roots|default:"À documenter lors de la première visite BSI." }}
+      </p>
+      {% if show_access_instructions and access_instructions_value %}
+      <div class="mt-5 rounded-xl border border-sand bg-ivory p-4">
+        <p class="text-xs font-semibold uppercase tracking-wider text-stone-500">Consignes d'accès</p>
+        <p class="mt-1 text-sm text-graphite">{{ access_instructions_value }}</p>
+      </div>
+      {% endif %}
+    </section>
+
+    <section class="rounded-2xl border border-sand bg-white p-6 shadow-sm">
+      <h2 class="text-base font-semibold text-graphite">Prochaine étape</h2>
+      <p class="mt-3 text-sm text-stone-600">
+        {% if property.status == "ONBOARDING" %}
+          Dossier prêt pour la première visite terrain (BSI — Bilan de Santé Initial).
+        {% else %}
+          Dossier patrimonial actif.
+        {% endif %}
+      </p>
+      <div class="mt-5">
+        <a href="{% url 'accounts:participants-directory' property.id %}" class="text-sm font-medium text-forest underline-offset-4 hover:underline">
+          Voir les participants habilités →
+        </a>
+      </div>
+    </section>
+  </div>
+
+  {% if show_internal_notes %}
+  <section
+    id="internal-notes-panel"
+    hx-get="{% url 'properties:internal-notes' property.id %}"
+    hx-trigger="load"
+    hx-swap="innerHTML"
+    class="rounded-2xl border-l-4 border-graphite bg-white p-6 shadow-sm"
+  >
+    {% include "properties/partials/internal_notes.html" %}
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

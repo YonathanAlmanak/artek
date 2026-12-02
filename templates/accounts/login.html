@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+
+{% block title %}Connexion — ARTEC{% endblock %}
+
+{% block content %}
+<div class="flex min-h-[78vh] items-center justify-center">
+  <div class="w-full max-w-md rounded-2xl border border-sand bg-white p-8 shadow-sm sm:p-10">
+    <div class="mb-8">
+      <div class="flex items-center gap-3">
+        <span class="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-forest text-sm font-semibold tracking-widest text-ivory">AR</span>
+        <div>
+          <h1 class="text-xl font-semibold tracking-tight text-graphite">ARTEC</h1>
+          <p class="text-xs text-stone-500">Intendance patrimoniale — Agence Artefact</p>
+        </div>
+      </div>
+      <div class="mt-6 h-px bg-sand"></div>
+      <p class="mt-6 text-sm text-stone-600">
+        Connectez-vous pour accéder au dossier patrimonial vivant selon vos habilitations.
+      </p>
+    </div>
+
+    {% if form.non_field_errors %}
+    <div class="mb-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+      Identifiants invalides ou compte inactif. Veuillez vérifier votre courriel et votre mot de passe.
+    </div>
+    {% endif %}
+
+    <form method="post" class="space-y-5">
+      {% csrf_token %}
+      <div>
+        <label for="{{ form.username.id_for_label }}" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-stone-600">
+          {{ form.username.label }}
+        </label>
+        {{ form.username }}
+      </div>
+      <div>
+        <label for="{{ form.password.id_for_label }}" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-stone-600">
+          {{ form.password.label }}
+        </label>
+        {{ form.password }}
+      </div>
+      <button type="submit" class="w-full rounded-lg bg-forest px-4 py-2.5 text-sm font-semibold text-ivory transition hover:bg-forest-dark focus:outline-none focus:ring-2 focus:ring-forest/30">
+        Accéder à mon espace
+      </button>
+    </form>
+
+    <p class="mt-6 text-center text-xs text-stone-400">
+      Accès vérifié côté serveur • Conformité Loi 25
+    </p>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,18 @@
+@import "tailwindcss";
+
+@theme {
+  --color-forest: #2e3d30;
+  --color-forest-dark: #222e24;
+  --color-graphite: #1f2421;
+  --color-champagne: #c5a059;
+  --color-ivory: #f9f8f5;
+  --color-sand: #dfdbd2;
+}
+
+@layer base {
+  body {
+    background-color: var(--color-ivory);
+    color: var(--color-graphite);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+}

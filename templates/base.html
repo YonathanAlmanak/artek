@@ -1,0 +1,48 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="fr-CA">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}ARTEC — Intendance Patrimoniale{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  <script src="{% static 'vendor/htmx.min.js' %}" defer></script>
+</head>
+<body class="min-h-screen bg-ivory text-graphite antialiased">
+  {% if request.user.is_authenticated %}
+  <header class="border-b border-sand bg-white/95 backdrop-blur">
+    <div class="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6 lg:px-8">
+      <div class="flex items-center gap-8">
+        <a href="{% url 'accounts:home' %}" class="flex items-center gap-2.5 text-forest">
+          <span class="inline-flex h-8 w-8 items-center justify-center rounded-md bg-forest text-xs font-semibold tracking-widest text-ivory">AR</span>
+          <span class="text-base font-semibold tracking-wide text-graphite">ARTEC</span>
+          <span class="hidden rounded border border-champagne/40 bg-champagne/10 px-2 py-0.5 text-[11px] font-medium text-forest sm:inline-block">Artefact</span>
+        </a>
+        <nav class="hidden items-center gap-6 text-sm font-medium text-stone-600 md:flex">
+          <a href="{% url 'accounts:home' %}" class="hover:text-forest">Accueil</a>
+          {% if request.user.global_role != "CONTRACTOR" or request.user.is_superuser %}
+          <a href="{% url 'properties:list' %}" class="hover:text-forest">Propriétés</a>
+          {% endif %}
+        </nav>
+      </div>
+      <div class="flex items-center gap-4 text-sm">
+        <div class="hidden text-right sm:block">
+          <p class="font-medium text-graphite">{{ request.user.get_full_name }}</p>
+          <p class="text-xs text-stone-500">{{ request.user.get_global_role_display }}</p>
+        </div>
+        <form method="post" action="{% url 'accounts:logout' %}">
+          {% csrf_token %}
+          <button type="submit" class="rounded-lg border border-sand px-3 py-1.5 text-xs font-medium text-stone-700 transition hover:border-forest hover:text-forest">
+            Déconnexion
+          </button>
+        </form>
+      </div>
+    </div>
+  </header>
+  {% endif %}
+
+  <main class="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>
