@@ -35,6 +35,9 @@ from apps.inspections.services import (
     create_observation,
     create_visit,
     seed_artec_standard_template,
+    start_visit,
+    submit_visit_for_review,
+    validate_and_publish_visit,
 )
 from apps.properties.models import (
     Building,
@@ -560,13 +563,14 @@ def test_internal_notes_strictly_excluded_from_projections_and_blocked_on_direct
     isolated_32a_env,
 ):
     env = isolated_32a_env
+    # Préparation conforme au verrou Option B : création des observations avant validation de la visite
     visit = Visit.objects.create(
         visit_code="V-PUB-01",
         property=env["prop_a"],
         template=env["template_v1"],
         inspector=env["steward_a"],
-        status=VisitStatus.VALIDATED_SHARED,
-        published_to_owner_at=timezone.now(),
+        status=VisitStatus.TO_REVIEW,
+        visited_at=timezone.now(),
         positive_highlights="Toiture saine et vide sanitaire sec.",
         owner_summary="Bilan global très positif.",
         internal_notes="SECRET VISITE ARTEFACT — NE JAMAIS DIFFUSER",
@@ -592,6 +596,7 @@ def test_internal_notes_strictly_excluded_from_projections_and_blocked_on_direct
         visibility=VisibilityLevel.INTERNAL_ONLY,
         author=env["steward_a"],
     )
+    visit = validate_and_publish_visit(actor=env["steward_a"], visit=visit)
 
     # 1. Projection Propriétaire : aucune clé ni valeur de notes internes
     owner_visit_payload = serialize_visit_for_user(env["owner_a"], visit)
@@ -740,6 +745,7 @@ def test_services_enforce_conduct_visit_rbac_and_projection_flags_uninspected_po
             )
 
     # 1 point RAS + 1 point NOT_INSPECTED -> la projection partagée signale explicitement la non-exhaustivité
+    visit = start_visit(actor=env["steward_a"], visit=visit)
     create_observation(
         actor=env["steward_a"],
         prop=env["prop_a"],
@@ -755,9 +761,8 @@ def test_services_enforce_conduct_visit_rbac_and_projection_flags_uninspected_po
         severity=ObservationSeverity.NOT_INSPECTED,
         note="Toiture entièrement couverte de neige.",
     )
-    visit.status = VisitStatus.VALIDATED_SHARED
-    visit.published_to_owner_at = timezone.now()
-    visit.save(update_fields=["status", "published_to_owner_at", "updated_at"])
+    visit = submit_visit_for_review(actor=env["steward_a"], visit=visit)
+    visit = validate_and_publish_visit(actor=env["steward_a"], visit=visit)
 
     owner_payload = serialize_visit_for_user(env["owner_a"], visit)
     assert owner_payload["has_uninspected_points"] is True

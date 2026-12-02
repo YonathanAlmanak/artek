@@ -2,7 +2,14 @@
 
 from django.contrib import admin
 
-from apps.inspections.models import InspectionPoint, InspectionTemplate, Observation, Visit
+from apps.inspections.models import (
+    InspectionPoint,
+    InspectionTemplate,
+    Observation,
+    Visit,
+    VisitPublishedSnapshot,
+    VisitStatusTransition,
+)
 
 
 class InspectionPointInline(admin.TabularInline):
@@ -53,3 +60,53 @@ class ObservationAdmin(admin.ModelAdmin):
     list_filter = ("severity", "visibility")
     search_fields = ("title", "note", "property__reference_code")
     readonly_fields = ("created_at", "updated_at")
+
+
+class AppendOnlyAdminMixin:
+    """Admin strictement en lecture seule pour les tables d'audit append-only."""
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(VisitStatusTransition)
+class VisitStatusTransitionAdmin(AppendOnlyAdminMixin, admin.ModelAdmin):
+    list_display = ("visit", "from_status", "to_status", "actor", "visit_revision", "transitioned_at")
+    list_filter = ("from_status", "to_status")
+    search_fields = ("visit__visit_code", "reason")
+    readonly_fields = (
+        "visit",
+        "from_status",
+        "to_status",
+        "actor",
+        "reason",
+        "visit_revision",
+        "metadata",
+        "transitioned_at",
+        "created_at",
+        "updated_at",
+    )
+
+
+@admin.register(VisitPublishedSnapshot)
+class VisitPublishedSnapshotAdmin(AppendOnlyAdminMixin, admin.ModelAdmin):
+    list_display = ("visit", "version_number", "visit_revision", "published_by", "published_at")
+    search_fields = ("visit__visit_code", "reason")
+    readonly_fields = (
+        "visit",
+        "version_number",
+        "visit_revision",
+        "published_by",
+        "published_at",
+        "reason",
+        "visit_payload",
+        "observations_payload",
+        "created_at",
+        "updated_at",
+    )
