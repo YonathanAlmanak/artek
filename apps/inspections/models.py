@@ -1,5 +1,8 @@
 """Modèles du moteur d'inspections terrain (grilles, visites, observations, transitions et snapshots)."""
 
+from typing import Any
+from uuid import UUID
+
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import F, Q
@@ -10,6 +13,31 @@ from apps.core.models import TimeStampedModel, VisibilityLevel
 
 class ImmutableInspectionAuditError(PermissionError):
     """Levée lors de toute tentative de modification ou suppression d'une entrée d'audit append-only."""
+
+
+class SyncConflictError(ValidationError):
+    """Erreur structurée levée lors d'un conflit de révision ou de synchronisation (aucun écrasement silencieux)."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str = "SYNC_CONFLICT",
+        entity_type: str = "",
+        entity_id: str | None = None,
+        client_sync_id: UUID | str | None = None,
+        expected_revision: int | None = None,
+        current_revision: int | None = None,
+        server_state: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(message, code=code)
+        self.conflict_code = code
+        self.entity_type = entity_type
+        self.entity_id = entity_id
+        self.client_sync_id = str(client_sync_id) if client_sync_id else None
+        self.expected_revision = expected_revision
+        self.current_revision = current_revision
+        self.server_state = server_state or {}
 
 
 class AppendOnlyAuditQuerySet(models.QuerySet):
@@ -673,4 +701,181 @@ class VisitPublishedSnapshot(TimeStampedModel):
     def delete(self, *args, **kwargs):
         raise ImmutableInspectionAuditError(
             "VisitPublishedSnapshot est immuable : impossible de supprimer un snapshot existant."
+        )
+
+
+class SyncEntityType(models.TextChoices):
+    """Types d'entités pris en charge par l'enveloppe de synchronisation (extensible médias Phase 5)."""
+
+    VISIT = "VISIT", "Visite"
+    OBSERVATION = "OBSERVATION", "Observation"
+    MEDIA_PHOTO = "MEDIA_PHOTO", "Média — Photo"
+    MEDIA_AUDIO = "MEDIA_AUDIO", "Média — Audio"
+    MEDIA_VIDEO = "MEDIA_VIDEO", "Média — Vidéo"
+
+
+class SyncOperationType(models.TextChoices):
+    CREATE = "CREATE", "Création"
+    UPDATE = "UPDATE", "Mise à jour"
+
+
+ALLOWED_SYNC_RECEIPT_METADATA_KEYS = frozenset(
+    {
+        "batch_id",
+        "sync_channel",
+        "device_platform",
+        "media_kind",
+        "mime_type",
+        "file_size_bytes",
+        "source",
+    }
+)
+MAX_SYNC_RECEIPT_METADATA_STR_LENGTH = 120
+
+
+class SyncOperationReceipt(TimeStampedModel):
+    """
+    Journal append-only des opérations de synchronisation appliquées (idempotence & audit).
+    Immuable côté Django ET côté PostgreSQL (trigger BEFORE UPDATE OR DELETE).
+    Conçu pour accueillir les entités texte (Visit, Observation) puis médias (photo, audio, vidéo).
+
+    Règle stricte de confidentialité :
+    - `metadata` ne doit contenir que des métadonnées techniques explicitement autorisées
+      (ALLOWED_SYNC_RECEIPT_METADATA_KEYS).
+    - Il est strictement interdit d'y enregistrer : notes d'inspection, notes internes,
+      renseignements personnels, instructions d'accès à une propriété, contenu de photos,
+      audio ou vidéo, ou tout contenu métier confidentiel.
+    - `payload_sha256` porte sur une représentation canonique de la charge utile sans jamais
+      conserver cette charge utile dans le reçu.
+    """
+
+    operation_id = models.UUIDField(unique=True, verbose_name="ID d'opération unique")
+    client_sync_id = models.UUIDField(
+        null=True, blank=True, verbose_name="ID d'entité cliente"
+    )
+    entity_type = models.CharField(
+        max_length=25,
+        choices=SyncEntityType.choices,
+        verbose_name="Type d'entité",
+    )
+    operation_type = models.CharField(
+        max_length=15,
+        choices=SyncOperationType.choices,
+        verbose_name="Type d'opération",
+    )
+    property = models.ForeignKey(
+        "properties.Property",
+        on_delete=models.PROTECT,
+        related_name="sync_operation_receipts",
+        verbose_name="Propriété",
+    )
+    target_object_id = models.UUIDField(verbose_name="Identifiant cible")
+    actor = models.ForeignKey(
+        "accounts.User",
+        on_delete=models.PROTECT,
+        related_name="sync_operation_receipts",
+        verbose_name="Acteur",
+    )
+    payload_sha256 = models.CharField(max_length=64, verbose_name="Empreinte SHA-256 canonique")
+    expected_revision = models.PositiveIntegerField(
+        null=True, blank=True, verbose_name="Révision attendue"
+    )
+    resulting_revision = models.PositiveIntegerField(verbose_name="Révision résultante")
+    client_captured_at = models.DateTimeField(
+        null=True, blank=True, verbose_name="Horodatage capture client"
+    )
+    server_received_at = models.DateTimeField(
+        default=timezone.now, verbose_name="Horodatage réception serveur"
+    )
+    clock_skew_seconds = models.FloatField(
+        null=True, blank=True, verbose_name="Écart horloge serveur-client (s)"
+    )
+    metadata = models.JSONField(default=dict, blank=True, verbose_name="Métadonnées structurées")
+
+    objects = AppendOnlyAuditManager()
+
+    class Meta:
+        verbose_name = "Reçu d'opération de synchronisation"
+        verbose_name_plural = "Reçus d'opérations de synchronisation"
+        ordering = ["-server_received_at", "-created_at"]
+        indexes = [
+            models.Index(
+                fields=["property", "entity_type", "-server_received_at"],
+                name="syncrec_prop_ent_time_idx",
+            ),
+            models.Index(
+                fields=["entity_type", "client_sync_id"],
+                condition=Q(client_sync_id__isnull=False),
+                name="syncrec_ent_client_sync_idx",
+            ),
+            models.Index(
+                fields=["target_object_id", "-server_received_at"],
+                name="syncrec_target_time_idx",
+            ),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(resulting_revision__gte=1),
+                name="syncrec_resulting_rev_gte_1",
+            ),
+            models.CheckConstraint(
+                condition=Q(expected_revision__isnull=True) | Q(expected_revision__gte=1),
+                name="syncrec_expected_rev_gte_1",
+            ),
+            models.CheckConstraint(
+                condition=Q(payload_sha256__regex=r"^[0-9a-f]{64}$"),
+                name="syncrec_payload_sha256_hex64",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"[{self.entity_type}/{self.operation_type}] op={self.operation_id} rev={self.resulting_revision}"
+
+    def validate_metadata(self) -> None:
+        """Applique la liste blanche stricte des métadonnées techniques autorisées."""
+        if not isinstance(self.metadata, dict):
+            raise ValidationError({"metadata": "metadata doit être un dictionnaire JSON."})
+
+        disallowed_keys = set(self.metadata.keys()) - ALLOWED_SYNC_RECEIPT_METADATA_KEYS
+        if disallowed_keys:
+            raise ValidationError(
+                {
+                    "metadata": (
+                        "Clés metadata interdites dans SyncOperationReceipt "
+                        "(seules les métadonnées techniques autorisées sont permises) : "
+                        f"{', '.join(sorted(disallowed_keys))}."
+                    )
+                }
+            )
+
+        for key, value in self.metadata.items():
+            if value is not None and not isinstance(value, (str, int, float, bool)):
+                raise ValidationError(
+                    {"metadata": f"La métadonnée technique '{key}' doit être une valeur scalaire."}
+                )
+            if isinstance(value, str) and len(value) > MAX_SYNC_RECEIPT_METADATA_STR_LENGTH:
+                raise ValidationError(
+                    {
+                        "metadata": (
+                            f"La métadonnée technique '{key}' dépasse la longueur maximale autorisée "
+                            f"({MAX_SYNC_RECEIPT_METADATA_STR_LENGTH} caractères)."
+                        )
+                    }
+                )
+
+    def clean(self) -> None:
+        super().clean()
+        self.validate_metadata()
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ImmutableInspectionAuditError(
+                "SyncOperationReceipt est immuable : impossible de modifier un reçu existant."
+            )
+        self.validate_metadata()
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ImmutableInspectionAuditError(
+            "SyncOperationReceipt est immuable : impossible de supprimer un reçu existant."
         )

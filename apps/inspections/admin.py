@@ -6,6 +6,7 @@ from apps.inspections.models import (
     InspectionPoint,
     InspectionTemplate,
     Observation,
+    SyncOperationReceipt,
     Visit,
     VisitPublishedSnapshot,
     VisitStatusTransition,
@@ -107,6 +108,40 @@ class VisitPublishedSnapshotAdmin(AppendOnlyAdminMixin, admin.ModelAdmin):
         "reason",
         "visit_payload",
         "observations_payload",
+        "created_at",
+        "updated_at",
+    )
+
+
+@admin.register(SyncOperationReceipt)
+class SyncOperationReceiptAdmin(AppendOnlyAdminMixin, admin.ModelAdmin):
+    list_display = (
+        "operation_id",
+        "entity_type",
+        "operation_type",
+        "property",
+        "actor",
+        "expected_revision",
+        "resulting_revision",
+        "server_received_at",
+    )
+    list_filter = ("entity_type", "operation_type")
+    search_fields = ("operation_id", "client_sync_id", "target_object_id", "property__reference_code")
+    readonly_fields = (
+        "operation_id",
+        "client_sync_id",
+        "entity_type",
+        "operation_type",
+        "property",
+        "target_object_id",
+        "actor",
+        "payload_sha256",
+        "expected_revision",
+        "resulting_revision",
+        "client_captured_at",
+        "server_received_at",
+        "clock_skew_seconds",
+        "metadata",
         "created_at",
         "updated_at",
     )

@@ -444,6 +444,7 @@ def test_correction_keeps_v1_visible_to_owner_isolates_draft_and_publishes_v2_wi
     visit = update_visit_content(
         actor=env["steward_lead_a"],
         visit=visit,
+        expected_revision=visit.revision,
         owner_summary="Résumé v1 validé.",
         positive_highlights="Toiture saine v1.",
         internal_notes="Note interne v1 confidentielle.",
@@ -493,12 +494,14 @@ def test_correction_keeps_v1_visible_to_owner_isolates_draft_and_publishes_v2_wi
     visit = update_visit_content(
         actor=env["steward_lead_a"],
         visit=visit,
+        expected_revision=visit.revision,
         owner_summary="BROUILLON V2 NON VALIDÉ",
         positive_highlights="Points positifs v2 en cours.",
     )
     obs_c01 = update_observation(
         actor=env["steward_lead_a"],
         observation=obs_c01,
+        expected_revision=obs_c01.revision,
         note="CONSTAT C01 BROUILLON V2",
     )
     obs_draft_d07 = create_observation(
@@ -627,9 +630,19 @@ def test_direct_save_locks_on_published_and_archived_visits_and_observations(iso
 
     # 2. Services de contenu bloqués sur VALIDATED_SHARED
     with pytest.raises(ValidationError):
-        update_visit_content(actor=env["steward_lead_a"], visit=visit, owner_summary="Via service")
+        update_visit_content(
+            actor=env["steward_lead_a"],
+            visit=visit,
+            expected_revision=visit.revision,
+            owner_summary="Via service",
+        )
     with pytest.raises(ValidationError):
-        update_observation(actor=env["steward_lead_a"], observation=obs, note="Via service")
+        update_observation(
+            actor=env["steward_lead_a"],
+            observation=obs,
+            expected_revision=obs.revision,
+            note="Via service",
+        )
 
     # 3. Observation.save() direct bloqué (création, modification, détachement)
     with pytest.raises(ValidationError):
@@ -707,7 +720,12 @@ def test_archiving_never_publishes_and_locks_visit(isolated_32b_env):
     assert visit_queryset_for_user(env["owner_a"], env["prop_a"]).filter(pk=archived_pub.pk).exists()
 
     with pytest.raises(ValidationError):
-        update_visit_content(actor=env["steward_lead_a"], visit=archived_pub, owner_summary="Modif archive")
+        update_visit_content(
+            actor=env["steward_lead_a"],
+            visit=archived_pub,
+            expected_revision=archived_pub.revision,
+            owner_summary="Modif archive",
+        )
     with pytest.raises(ValidationError):
         create_observation(
             actor=env["steward_lead_a"],
@@ -1099,6 +1117,7 @@ def test_postgres_constraints_for_workflow_snapshots_and_complete_visit_24_of_24
     update_observation(
         actor=env["steward_lead_a"],
         observation=first_obs,
+        expected_revision=first_obs.revision,
         visibility=VisibilityLevel.INTERNAL_ONLY,
         note="Passage en brouillon interne temporaire",
     )

@@ -24,6 +24,8 @@ from apps.inspections.models import (
     InspectionTemplate,
     Observation,
     ObservationSeverity,
+    SyncConflictError,
+    SyncEntityType,
     Visit,
     VisitPublishedSnapshot,
     VisitStatus,
@@ -32,6 +34,8 @@ from apps.inspections.models import (
 )
 from apps.properties.catalog import PROPERTY_FEATURES_CATALOG
 from apps.properties.models import Component, ComponentCategory, Equipment, Property, Space
+from apps.timeline.models import ActivityEventType
+from apps.timeline.services import record_activity
 
 OWNER_SHAREABLE_VISIBILITIES = (VisibilityLevel.OWNER_VISIBLE, VisibilityLevel.CONTRACTOR_SHARED)
 
@@ -337,6 +341,14 @@ def _build_published_observations_payload(visit: Visit) -> list[dict[str, Any]]:
     return items
 
 
+def _activity_source_payload(source: str, operation_id: UUID | None) -> dict[str, Any]:
+    """Construit les métadonnées techniques d'origine pour ActivityLog (sans donnée métier sensible)."""
+    data: dict[str, Any] = {"source": source}
+    if operation_id is not None:
+        data["operation_id"] = str(operation_id)
+    return data
+
+
 @transaction.atomic
 def create_visit(
     *,
@@ -348,10 +360,13 @@ def create_visit(
     scheduled_at: datetime | None = None,
     weather_conditions: str = "",
     client_sync_id: UUID | None = None,
+    _activity_source: str = "web",
+    _activity_operation_id: UUID | None = None,
 ) -> Visit:
     """
     Point d'entrée service pour créer une visite en statut PLANNED.
-    Garantit le contrôle RBAC serveur (PERM_CONDUCT_VISIT) avant persistance.
+    Garantit le contrôle RBAC serveur (PERM_CONDUCT_VISIT) et journalise VISIT_CREATED
+    dans la même transaction atomique (INTERNAL_ONLY).
     """
     _require_conduct_visit_permission(actor, prop)
     visit = Visit(
@@ -367,6 +382,20 @@ def create_visit(
     )
     visit.full_clean()
     visit.save()
+    record_activity(
+        prop=prop,
+        actor=actor,
+        event_type=ActivityEventType.VISIT_CREATED,
+        target_object=visit,
+        summary=f"Visite {visit.visit_code} planifiée.",
+        visibility=VisibilityLevel.INTERNAL_ONLY,
+        payload={
+            "visit_code": visit.visit_code,
+            "visit_type": visit.visit_type,
+            "revision": visit.revision,
+            **_activity_source_payload(_activity_source, _activity_operation_id),
+        },
+    )
     return visit
 
 
@@ -388,11 +417,14 @@ def create_observation(
     visibility: str = VisibilityLevel.OWNER_VISIBLE,
     observed_at: datetime | None = None,
     client_sync_id: UUID | None = None,
+    _activity_source: str = "web",
+    _activity_operation_id: UUID | None = None,
 ) -> Observation:
     """
     Point d'entrée service obligatoire pour créer une observation (grille ou ponctuelle).
-    Garantit le contrôle RBAC (PERM_CONDUCT_VISIT), le verrouillage post-publication
-    et tous les invariants applicatifs inter-propriété / inter-version de grille.
+    Garantit le contrôle RBAC (PERM_CONDUCT_VISIT), le verrouillage post-publication,
+    les invariants inter-propriété / inter-version et la journalisation atomique ActivityLog.
+    Toute observation rattachée à une visite est journalisée INTERNAL_ONLY (zéro fuite pré-validation).
     """
     _require_conduct_visit_permission(actor, prop)
     if visit is not None:
@@ -422,6 +454,31 @@ def create_observation(
     )
     obs.full_clean()
     obs.save()
+
+    point_code = obs.inspection_point.code if obs.inspection_point_id else None
+    log_visibility = (
+        VisibilityLevel.INTERNAL_ONLY if obs.visit_id is not None else obs.visibility
+    )
+    summary = (
+        f"Observation enregistrée ({point_code}) [{obs.severity}]."
+        if point_code
+        else f"Observation ponctuelle enregistrée [{obs.severity}]."
+    )
+    record_activity(
+        prop=prop,
+        actor=actor,
+        event_type=ActivityEventType.OBSERVATION_RECORDED,
+        target_object=obs,
+        summary=summary,
+        visibility=log_visibility,
+        payload={
+            "visit_id": str(obs.visit_id) if obs.visit_id else None,
+            "inspection_point_code": point_code,
+            "severity": obs.severity,
+            "revision": obs.revision,
+            **_activity_source_payload(_activity_source, _activity_operation_id),
+        },
+    )
     return obs
 
 
@@ -450,6 +507,21 @@ def start_visit(*, actor: User, visit: Visit, visited_at: datetime | None = None
         visit_revision=locked.revision,
         transitioned_at=now,
     )
+    record_activity(
+        prop=locked.property,
+        actor=actor,
+        event_type=ActivityEventType.VISIT_STARTED,
+        target_object=locked,
+        summary=f"Visite {locked.visit_code} démarrée.",
+        visibility=VisibilityLevel.INTERNAL_ONLY,
+        payload={
+            "visit_code": locked.visit_code,
+            "from_status": VisitStatus.PLANNED,
+            "to_status": VisitStatus.IN_PROGRESS,
+            "revision": locked.revision,
+        },
+        occurred_at=now,
+    )
     return locked
 
 
@@ -463,6 +535,7 @@ def submit_visit_for_review(*, actor: User, visit: Visit) -> Visit:
             f"Impossible de soumettre à relecture une visite depuis le statut {locked.status}."
         )
 
+    now = timezone.now()
     locked.status = VisitStatus.TO_REVIEW
     locked.revision += 1
     locked._save_from_workflow_transition(update_fields=["status", "revision", "updated_at"])
@@ -472,6 +545,22 @@ def submit_visit_for_review(*, actor: User, visit: Visit) -> Visit:
         to_status=VisitStatus.TO_REVIEW,
         actor=actor,
         visit_revision=locked.revision,
+        transitioned_at=now,
+    )
+    record_activity(
+        prop=locked.property,
+        actor=actor,
+        event_type=ActivityEventType.VISIT_SUBMITTED_FOR_REVIEW,
+        target_object=locked,
+        summary=f"Visite {locked.visit_code} soumise à relecture.",
+        visibility=VisibilityLevel.INTERNAL_ONLY,
+        payload={
+            "visit_code": locked.visit_code,
+            "from_status": VisitStatus.IN_PROGRESS,
+            "to_status": VisitStatus.TO_REVIEW,
+            "revision": locked.revision,
+        },
+        occurred_at=now,
     )
     return locked
 
@@ -493,6 +582,7 @@ def return_visit_to_progress(*, actor: User, visit: Visit, reason: str = "") -> 
             "Une visite déjà publiée en cours de correction ne peut pas retourner en statut IN_PROGRESS."
         )
 
+    now = timezone.now()
     locked.status = VisitStatus.IN_PROGRESS
     locked.revision += 1
     locked._save_from_workflow_transition(update_fields=["status", "revision", "updated_at"])
@@ -503,6 +593,22 @@ def return_visit_to_progress(*, actor: User, visit: Visit, reason: str = "") -> 
         actor=actor,
         reason=(reason or "").strip(),
         visit_revision=locked.revision,
+        transitioned_at=now,
+    )
+    record_activity(
+        prop=locked.property,
+        actor=actor,
+        event_type=ActivityEventType.VISIT_RETURNED_TO_PROGRESS,
+        target_object=locked,
+        summary=f"Visite {locked.visit_code} renvoyée en saisie terrain.",
+        visibility=VisibilityLevel.INTERNAL_ONLY,
+        payload={
+            "visit_code": locked.visit_code,
+            "from_status": VisitStatus.TO_REVIEW,
+            "to_status": VisitStatus.IN_PROGRESS,
+            "revision": locked.revision,
+        },
+        occurred_at=now,
     )
     return locked
 
@@ -515,7 +621,8 @@ def validate_and_publish_visit(*, actor: User, visit: Visit, reason: str = "") -
     - Calcule et fige le bilan de complétude à 3 états sans créer d'observations artificielles.
     - Conserve published_to_owner_at inchangé lors des revalidations après correction.
     - Crée un VisitPublishedSnapshot immuable autonome (allow-list sans aucune note interne).
-    - Enregistre la transition dans VisitStatusTransition dans la même transaction.
+    - Enregistre VisitStatusTransition ET ActivityLog (VISIT_VALIDATED, OWNER_VISIBLE)
+      dans la même transaction atomique.
     """
     _require_validate_visit_permission(actor, visit.property)
     locked = _lock_visit_for_transition(visit)
@@ -582,6 +689,32 @@ def validate_and_publish_visit(*, actor: User, visit: Visit, reason: str = "") -
         },
         transitioned_at=now,
     )
+
+    is_revalidation = next_version > 1
+    record_activity(
+        prop=locked.property,
+        actor=actor,
+        event_type=ActivityEventType.VISIT_VALIDATED,
+        target_object=locked,
+        summary=(
+            f"Visite {locked.visit_code} revalidée et partagée (v{next_version})."
+            if is_revalidation
+            else f"Visite {locked.visit_code} validée et partagée (v{next_version})."
+        ),
+        visibility=VisibilityLevel.OWNER_VISIBLE,
+        payload={
+            "visit_code": locked.visit_code,
+            "visit_type": locked.visit_type,
+            "published_version": next_version,
+            "revision": locked.revision,
+            "is_complete": completeness["is_complete"],
+            "expected_points_count": completeness["expected_points_count"],
+            "uninspected_points_count": completeness["uninspected_points_count"],
+            "unrecorded_points_count": completeness["unrecorded_points_count"],
+            "is_revalidation": is_revalidation,
+        },
+        occurred_at=now,
+    )
     return locked
 
 
@@ -603,9 +736,11 @@ def reopen_visit_for_correction(*, actor: User, visit: Visit, reason: str = "") 
             f"Impossible de rouvrir pour correction une visite en statut {locked.status}."
         )
 
+    now = timezone.now()
     last_snapshot = locked.published_snapshots.order_by("-version_number").first()
+    published_version = last_snapshot.version_number if last_snapshot else 0
     previous_metadata: dict[str, Any] = {
-        "published_version_number": last_snapshot.version_number if last_snapshot else 0,
+        "published_version_number": published_version,
         "previous_owner_summary": (
             last_snapshot.visit_payload.get("owner_summary", "")
             if last_snapshot
@@ -629,6 +764,23 @@ def reopen_visit_for_correction(*, actor: User, visit: Visit, reason: str = "") 
         reason=clean_reason,
         visit_revision=locked.revision,
         metadata=previous_metadata,
+        transitioned_at=now,
+    )
+    record_activity(
+        prop=locked.property,
+        actor=actor,
+        event_type=ActivityEventType.VISIT_REOPENED_FOR_CORRECTION,
+        target_object=locked,
+        summary=f"Visite {locked.visit_code} rouverte pour correction.",
+        visibility=VisibilityLevel.INTERNAL_ONLY,
+        payload={
+            "visit_code": locked.visit_code,
+            "from_status": VisitStatus.VALIDATED_SHARED,
+            "to_status": VisitStatus.TO_REVIEW,
+            "revision": locked.revision,
+            "published_version": published_version,
+        },
+        occurred_at=now,
     )
     return locked
 
@@ -639,6 +791,7 @@ def archive_visit(*, actor: User, visit: Visit, reason: str = "") -> Visit:
     Archivage contrôlé vers ARCHIVED (PERM_VALIDATE_VISIT obligatoire).
     - Ne modifie jamais published_to_owner_at (n'équivaut jamais à une publication).
     - Interdit pendant une correction en cours (TO_REVIEW déjà publiée) : revalidation requise.
+    - Journalise VISIT_ARCHIVED en OWNER_VISIBLE uniquement si déjà publiée, sinon INTERNAL_ONLY.
     """
     _require_validate_visit_permission(actor, visit.property)
     locked = _lock_visit_for_transition(visit)
@@ -651,7 +804,9 @@ def archive_visit(*, actor: User, visit: Visit, reason: str = "") -> Visit:
             "Impossible d'archiver une visite publiée en cours de correction avant sa revalidation."
         )
 
+    now = timezone.now()
     previous_status = locked.status
+    was_published = locked.published_to_owner_at is not None
     locked.status = VisitStatus.ARCHIVED
     locked.revision += 1
     locked._save_from_workflow_transition(update_fields=["status", "revision", "updated_at"])
@@ -662,17 +817,76 @@ def archive_visit(*, actor: User, visit: Visit, reason: str = "") -> Visit:
         actor=actor,
         reason=(reason or "").strip(),
         visit_revision=locked.revision,
+        transitioned_at=now,
+    )
+    record_activity(
+        prop=locked.property,
+        actor=actor,
+        event_type=ActivityEventType.VISIT_ARCHIVED,
+        target_object=locked,
+        summary=f"Visite {locked.visit_code} archivée.",
+        visibility=(
+            VisibilityLevel.OWNER_VISIBLE if was_published else VisibilityLevel.INTERNAL_ONLY
+        ),
+        payload={
+            "visit_code": locked.visit_code,
+            "from_status": previous_status,
+            "to_status": VisitStatus.ARCHIVED,
+            "revision": locked.revision,
+            "was_published": was_published,
+        },
+        occurred_at=now,
     )
     return locked
 
 
+def _visit_conflict_state(visit: Visit) -> dict[str, Any]:
+    """État serveur non confidentiel retourné dans un conflit structuré sur Visit."""
+    return {
+        "id": str(visit.id),
+        "visit_code": visit.visit_code,
+        "status": visit.status,
+        "revision": visit.revision,
+        "owner_summary": visit.owner_summary,
+        "weather_conditions": visit.weather_conditions,
+        "updated_at": visit.updated_at.isoformat() if visit.updated_at else None,
+    }
+
+
+def _observation_conflict_state(obs: Observation) -> dict[str, Any]:
+    """État serveur non confidentiel retourné dans un conflit structuré sur Observation."""
+    return {
+        "id": str(obs.id),
+        "visit_id": str(obs.visit_id) if obs.visit_id else None,
+        "inspection_point_id": str(obs.inspection_point_id) if obs.inspection_point_id else None,
+        "severity": obs.severity,
+        "title": obs.title,
+        "note": obs.note,
+        "visibility": obs.visibility,
+        "revision": obs.revision,
+        "updated_at": obs.updated_at.isoformat() if obs.updated_at else None,
+    }
+
+
 @transaction.atomic
-def update_visit_content(*, actor: User, visit: Visit, **fields) -> Visit:
+def update_visit_content(
+    *,
+    actor: User,
+    visit: Visit,
+    expected_revision: int,
+    _activity_source: str = "web",
+    _activity_operation_id: UUID | None = None,
+    **fields,
+) -> Visit:
     """
     Met à jour les champs métier éditables d'une visite en cours (PLANNED, IN_PROGRESS, TO_REVIEW).
-    Refuse toute écriture sur une visite VALIDATED_SHARED ou ARCHIVED ainsi que les champs protégés.
+    Exige expected_revision, incrémente revision sous verrou SELECT ... FOR UPDATE et journalise
+    VISIT_UPDATED (INTERNAL_ONLY, noms de champs seuls) dans la même transaction atomique.
     """
     _require_conduct_visit_permission(actor, visit.property)
+    if not isinstance(expected_revision, int) or expected_revision < 1:
+        raise ValidationError("expected_revision doit être un entier supérieur ou égal à 1.")
+
     invalid_fields = set(fields.keys()) - ALLOWED_VISIT_CONTENT_FIELDS
     if invalid_fields:
         raise ValidationError(
@@ -683,23 +897,70 @@ def update_visit_content(*, actor: User, visit: Visit, **fields) -> Visit:
 
     locked = _lock_visit_for_transition(visit)
     if locked.status in {VisitStatus.VALIDATED_SHARED, VisitStatus.ARCHIVED}:
-        raise ValidationError(
-            "Une visite validée ou archivée ne peut pas être modifiée sans réouverture contrôlée."
+        raise SyncConflictError(
+            "Une visite validée ou archivée ne peut pas être modifiée sans réouverture contrôlée.",
+            code="LOCKED_VISIT_CONFLICT",
+            entity_type=SyncEntityType.VISIT,
+            entity_id=str(locked.id),
+            client_sync_id=locked.client_sync_id,
+            expected_revision=expected_revision,
+            current_revision=locked.revision,
+            server_state=_visit_conflict_state(locked),
+        )
+    if locked.revision != expected_revision:
+        raise SyncConflictError(
+            f"Conflit de révision sur la visite {locked.visit_code} "
+            f"(attendue : {expected_revision}, serveur : {locked.revision}).",
+            code="REVISION_CONFLICT",
+            entity_type=SyncEntityType.VISIT,
+            entity_id=str(locked.id),
+            client_sync_id=locked.client_sync_id,
+            expected_revision=expected_revision,
+            current_revision=locked.revision,
+            server_state=_visit_conflict_state(locked),
         )
 
     for key, value in fields.items():
         setattr(locked, key, value)
+    locked.revision += 1
     locked.full_clean()
     locked.save()
+    record_activity(
+        prop=locked.property,
+        actor=actor,
+        event_type=ActivityEventType.VISIT_UPDATED,
+        target_object=locked,
+        summary=f"Visite {locked.visit_code} mise à jour (rév. {locked.revision}).",
+        visibility=VisibilityLevel.INTERNAL_ONLY,
+        payload={
+            "visit_code": locked.visit_code,
+            "revision": locked.revision,
+            "updated_fields": sorted(fields.keys()),
+            **_activity_source_payload(_activity_source, _activity_operation_id),
+        },
+    )
     return locked
 
 
 @transaction.atomic
-def update_observation(*, actor: User, observation: Observation, **fields) -> Observation:
+def update_observation(
+    *,
+    actor: User,
+    observation: Observation,
+    expected_revision: int,
+    _activity_source: str = "web",
+    _activity_operation_id: UUID | None = None,
+    **fields,
+) -> Observation:
     """
     Met à jour les champs éditables d'une observation lorsque sa visite n'est pas verrouillée.
+    Exige expected_revision, verrouille Visit puis Observation (ordre anti-deadlock),
+    incrémente revision et journalise OBSERVATION_UPDATED dans la même transaction atomique.
     """
     _require_conduct_visit_permission(actor, observation.property)
+    if not isinstance(expected_revision, int) or expected_revision < 1:
+        raise ValidationError("expected_revision doit être un entier supérieur ou égal à 1.")
+
     invalid_fields = set(fields.keys()) - ALLOWED_OBSERVATION_EDIT_FIELDS
     if invalid_fields:
         raise ValidationError(
@@ -708,23 +969,79 @@ def update_observation(*, actor: User, observation: Observation, **fields) -> Ob
     if "internal_note" in fields and not can_view_internal_notes(actor, observation.property):
         raise PermissionDenied("Accès refusé à la note interne de l'observation.")
 
+    # Ordre de verrouillage cohérent anti-deadlock : Visit avant Observation
+    visit_id = (
+        Observation.objects.filter(pk=observation.pk).values_list("visit_id", flat=True).first()
+    )
+    locked_visit = None
+    if visit_id is not None:
+        locked_visit = (
+            Visit.objects.select_for_update(of=("self",)).get(pk=visit_id)
+        )
+
     locked_obs = (
         Observation.objects.select_for_update(of=("self",))
-        .select_related("visit", "property")
+        .select_related("visit", "property", "inspection_point")
         .get(pk=observation.pk)
     )
-    if locked_obs.visit_id is not None and locked_obs.visit.status in {
+    if locked_visit is not None and locked_visit.status in {
         VisitStatus.VALIDATED_SHARED,
         VisitStatus.ARCHIVED,
     }:
-        raise ValidationError(
-            "Impossible de modifier une observation rattachée à une visite validée ou archivée."
+        raise SyncConflictError(
+            "Impossible de modifier une observation rattachée à une visite validée ou archivée.",
+            code="LOCKED_VISIT_CONFLICT",
+            entity_type=SyncEntityType.OBSERVATION,
+            entity_id=str(locked_obs.id),
+            client_sync_id=locked_obs.client_sync_id,
+            expected_revision=expected_revision,
+            current_revision=locked_obs.revision,
+            server_state=_observation_conflict_state(locked_obs),
+        )
+    if locked_obs.revision != expected_revision:
+        raise SyncConflictError(
+            f"Conflit de révision sur l'observation {locked_obs.id} "
+            f"(attendue : {expected_revision}, serveur : {locked_obs.revision}).",
+            code="REVISION_CONFLICT",
+            entity_type=SyncEntityType.OBSERVATION,
+            entity_id=str(locked_obs.id),
+            client_sync_id=locked_obs.client_sync_id,
+            expected_revision=expected_revision,
+            current_revision=locked_obs.revision,
+            server_state=_observation_conflict_state(locked_obs),
         )
 
     for key, value in fields.items():
         setattr(locked_obs, key, value)
+    locked_obs.revision += 1
     locked_obs.full_clean()
     locked_obs.save()
+
+    point_code = locked_obs.inspection_point.code if locked_obs.inspection_point_id else None
+    log_visibility = (
+        VisibilityLevel.INTERNAL_ONLY if locked_obs.visit_id is not None else locked_obs.visibility
+    )
+    summary = (
+        f"Observation mise à jour ({point_code}) [rév. {locked_obs.revision}]."
+        if point_code
+        else f"Observation ponctuelle mise à jour [rév. {locked_obs.revision}]."
+    )
+    record_activity(
+        prop=locked_obs.property,
+        actor=actor,
+        event_type=ActivityEventType.OBSERVATION_UPDATED,
+        target_object=locked_obs,
+        summary=summary,
+        visibility=log_visibility,
+        payload={
+            "visit_id": str(locked_obs.visit_id) if locked_obs.visit_id else None,
+            "inspection_point_code": point_code,
+            "severity": locked_obs.severity,
+            "revision": locked_obs.revision,
+            "updated_fields": sorted(fields.keys()),
+            **_activity_source_payload(_activity_source, _activity_operation_id),
+        },
+    )
     return locked_obs
 
 
