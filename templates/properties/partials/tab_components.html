@@ -1,0 +1,81 @@
+<div class="space-y-6">
+  {% if feedback_message %}
+  <div class="rounded-xl border border-forest/25 bg-forest/5 px-4 py-3 text-sm font-medium text-forest">
+    {{ feedback_message }}
+  </div>
+  {% endif %}
+
+  <section class="rounded-2xl border border-sand bg-white p-6 shadow-sm">
+    <h2 class="text-lg font-semibold text-graphite">Composantes physiques du bâti</h2>
+    <div class="mt-4 overflow-x-auto">
+      <table class="min-w-full divide-y divide-sand text-left text-sm">
+        <thead class="text-xs uppercase tracking-wider text-stone-400">
+          <tr>
+            <th class="py-2 pr-4">Composante</th>
+            <th class="py-2 pr-4">Catégorie</th>
+            <th class="py-2 pr-4">Localisation</th>
+            <th class="py-2 pr-4">Code grille</th>
+            <th class="py-2">État</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-sand/60">
+          {% for c in components %}
+          <tr>
+            <td class="py-3 pr-4">
+              <p class="font-medium text-graphite">{{ c.name }}</p>
+              {% if c.material_specs %}<p class="text-xs text-stone-500">{{ c.material_specs }}</p>{% endif %}
+            </td>
+            <td class="py-3 pr-4 text-stone-600">{{ c.get_category_display }}</td>
+            <td class="py-3 pr-4 text-stone-600">
+              {{ c.building.name|default:"Extérieur" }}{% if c.space %} / {{ c.space.name }}{% endif %}
+            </td>
+            <td class="py-3 pr-4 text-xs font-semibold text-champagne">{{ c.linked_point_code|default:"—" }}</td>
+            <td class="py-3">
+              <span class="rounded-full bg-ivory px-2.5 py-0.5 text-xs font-medium text-forest">
+                {{ c.get_condition_status_display }}
+              </span>
+            </td>
+          </tr>
+          {% empty %}
+          <tr>
+            <td colspan="5" class="py-6 text-center text-sm text-stone-500">
+              Aucune composante encore inventoriée.
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  {% if can_edit_property and component_form %}
+  <section class="rounded-2xl border border-sand bg-white p-6 shadow-sm">
+    <h3 class="text-base font-semibold text-graphite">Ajouter une composante</h3>
+    <form
+      method="post"
+      action="{% url 'properties:component-add' property.id %}"
+      hx-post="{% url 'properties:component-add' property.id %}"
+      hx-target="#property-tab-panel"
+      hx-swap="innerHTML"
+      class="mt-4 grid gap-4 sm:grid-cols-2"
+    >
+      {% csrf_token %}
+      {% if component_form.non_field_errors %}
+      <div class="rounded-lg bg-red-50 p-3 text-xs text-red-700 sm:col-span-2">{{ component_form.non_field_errors }}</div>
+      {% endif %}
+      {% for field in component_form %}
+      <div>
+        <label for="{{ field.id_for_label }}" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-stone-500">{{ field.label }}</label>
+        {{ field }}
+        {% if field.errors %}<p class="mt-1 text-xs text-red-700">{{ field.errors|join:", " }}</p>{% endif %}
+      </div>
+      {% endfor %}
+      <div class="sm:col-span-2">
+        <button type="submit" class="rounded-lg bg-forest px-4 py-2 text-sm font-medium text-ivory hover:bg-forest-dark">
+          Ajouter la composante
+        </button>
+      </div>
+    </form>
+  </section>
+  {% endif %}
+</div>

@@ -1,0 +1,102 @@
+<div class="space-y-6">
+  {% if feedback_message %}
+  <div class="rounded-xl border border-forest/25 bg-forest/5 px-4 py-3 text-sm font-medium text-forest">
+    {{ feedback_message }}
+  </div>
+  {% endif %}
+
+  <div class="grid gap-6 lg:grid-cols-2">
+    <!-- Lecture synthétique du volet humain -->
+    <section class="space-y-5 rounded-2xl border border-sand bg-white p-6 shadow-sm">
+      <div>
+        <p class="text-xs font-semibold uppercase tracking-widest text-champagne">Mémoire humaine (Section A)</p>
+        <h2 class="mt-1 text-lg font-semibold text-graphite">Histoire &amp; attachement au lieu</h2>
+      </div>
+
+      <div class="space-y-4 text-sm">
+        <div>
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-stone-400">Histoire et racines</h3>
+          <p class="mt-1 leading-relaxed text-stone-700">{{ property.story_roots|default:"À recueillir lors de la première rencontre BSI." }}</p>
+        </div>
+        <div>
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-stone-400">Projets et rêves</h3>
+          <p class="mt-1 leading-relaxed text-stone-700">{{ property.owner_dreams_projects|default:"Aucun projet renseigné pour l'instant." }}</p>
+        </div>
+        {% if can_edit_property or property.owner_attachment_concerns %}
+        <div>
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-stone-400">Attachements et préoccupations</h3>
+          <p class="mt-1 leading-relaxed text-stone-700">{{ property.owner_attachment_concerns|default:"—" }}</p>
+        </div>
+        {% endif %}
+        {% if can_edit_property or property.lifestyle_preferences %}
+        <div>
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-stone-400">Mode de vie et canaux préférés</h3>
+          <p class="mt-1 leading-relaxed text-stone-700">{{ property.lifestyle_preferences|default:"—" }}</p>
+        </div>
+        {% endif %}
+      </div>
+
+      {% if show_access_instructions and access_instructions_value %}
+      <div class="rounded-xl border border-sand bg-ivory p-4">
+        <p class="text-xs font-semibold uppercase tracking-wider text-stone-500">Consignes d'accès (Loi 25)</p>
+        <p class="mt-1 text-sm text-graphite">{{ access_instructions_value }}</p>
+      </div>
+      {% endif %}
+    </section>
+
+    <!-- Formulaire d'édition (adapté au rôle : complet Intendant / restreint Propriétaire) -->
+    {% if can_edit_story and story_form %}
+    <section class="rounded-2xl border border-sand bg-white p-6 shadow-sm">
+      <p class="text-xs font-semibold uppercase tracking-widest text-champagne">Mise à jour</p>
+      <h2 class="mt-1 text-lg font-semibold text-graphite">
+        {% if can_edit_property %}Enrichir le portrait &amp; les accès{% else %}Compléter l'histoire de votre lieu{% endif %}
+      </h2>
+
+      <form
+        method="post"
+        action="{% url 'properties:story-update' property.id %}"
+        hx-post="{% url 'properties:story-update' property.id %}"
+        hx-target="#property-tab-panel"
+        hx-swap="innerHTML"
+        class="mt-5 space-y-4"
+      >
+        {% csrf_token %}
+        {% for field in story_form %}
+        <div>
+          <label for="{{ field.id_for_label }}" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-stone-600">
+            {{ field.label }}
+          </label>
+          {{ field }}
+          {% if field.errors %}
+          <p class="mt-1 text-xs text-red-700">{{ field.errors|join:", " }}</p>
+          {% endif %}
+        </div>
+        {% endfor %}
+        <div class="pt-2">
+          <button type="submit" class="rounded-lg bg-forest px-4 py-2 text-sm font-medium text-ivory transition hover:bg-forest-dark">
+            Enregistrer
+          </button>
+        </div>
+      </form>
+    </section>
+    {% endif %}
+  </div>
+
+  {% if show_internal_notes %}
+  <section class="rounded-2xl border-l-4 border-graphite bg-white p-6 shadow-sm">
+    <div class="flex items-center justify-between gap-4">
+      <p class="text-xs font-semibold uppercase tracking-widest text-stone-500">🔒 Notes internes (Confidentiel Artefact)</p>
+      <button
+        type="button"
+        hx-get="{% url 'properties:tab' property.id 'internal_notes' %}"
+        hx-target="#property-tab-panel"
+        hx-swap="innerHTML"
+        class="text-xs font-medium text-forest underline-offset-4 hover:underline"
+      >
+        Modifier →
+      </button>
+    </div>
+    <p class="mt-2 text-sm text-graphite">{{ internal_notes_value|default:"Aucune note interne saisie." }}</p>
+  </section>
+  {% endif %}
+</div>

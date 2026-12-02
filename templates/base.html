@@ -44,5 +44,14 @@
   <main class="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
     {% block content %}{% endblock %}
   </main>
+
+  <script>
+    document.body.addEventListener("htmx:beforeSwap", function (evt) {
+      if (evt.detail.xhr.status === 422) {
+        evt.detail.shouldSwap = true;
+        evt.detail.isError = false;
+      }
+    });
+  </script>
 </body>
 </html>

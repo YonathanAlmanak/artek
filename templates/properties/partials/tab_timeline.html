@@ -1,0 +1,31 @@
+<div class="rounded-2xl border border-sand bg-white p-6 shadow-sm">
+  <div class="flex items-center justify-between gap-2">
+    <div>
+      <p class="text-xs font-semibold uppercase tracking-widest text-champagne">Mémoire immuable (append-only)</p>
+      <h2 class="mt-1 text-lg font-semibold text-graphite">Chronologie patrimoniale</h2>
+    </div>
+    <span class="text-xs text-stone-400">{{ activity_logs|length }} événement(s)</span>
+  </div>
+
+  <ol class="mt-6 space-y-4 border-l border-sand pl-5">
+    {% for log in activity_logs %}
+    <li class="relative">
+      <span class="absolute -left-[25px] top-1.5 h-2.5 w-2.5 rounded-full bg-forest ring-4 ring-white"></span>
+      <div class="flex flex-wrap items-center gap-2 text-xs text-stone-500">
+        <time>{{ log.occurred_at|date:"d/m/Y H:i" }}</time>
+        <span>•</span>
+        <span class="font-medium text-champagne">{{ log.get_event_type_display }}</span>
+        {% if log.visibility == "INTERNAL_ONLY" %}
+        <span class="rounded bg-graphite px-2 py-0.5 text-[10px] font-semibold uppercase text-ivory">Interne 🔒</span>
+        {% endif %}
+      </div>
+      <p class="mt-1 text-sm font-medium text-graphite">{{ log.summary }}</p>
+      {% if log.actor %}
+      <p class="mt-0.5 text-xs text-stone-400">Par {{ log.actor.get_full_name }}</p>
+      {% endif %}
+    </li>
+    {% empty %}
+    <li class="text-sm text-stone-500">Aucun événement enregistré pour le moment.</li>
+    {% endfor %}
+  </ol>
+</div>

@@ -1,0 +1,131 @@
+<div class="space-y-6">
+  {% if feedback_message %}
+  <div class="rounded-xl border border-forest/25 bg-forest/5 px-4 py-3 text-sm font-medium text-forest">
+    {{ feedback_message }}
+  </div>
+  {% endif %}
+
+  <!-- Liste des bâtiments et de leurs espaces -->
+  <section class="space-y-4">
+    <h2 class="text-lg font-semibold text-graphite">Bâtiments &amp; espaces structurés</h2>
+    <div class="grid gap-4 md:grid-cols-2">
+      {% for b in buildings %}
+      <article class="rounded-2xl border border-sand bg-white p-5 shadow-sm">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <p class="text-xs font-medium text-champagne">{{ b.get_building_type_display }}</p>
+            <h3 class="mt-0.5 text-base font-semibold text-graphite">{{ b.name }}</h3>
+            <p class="mt-1 text-xs text-stone-500">
+              {% if b.year_built %}Construit en {{ b.year_built }}{% endif %}
+              {% if b.floors_count %} • {{ b.floors_count }} étage(s){% endif %}
+              {% if b.has_basement %} • Sous-sol{% endif %}
+              {% if b.has_crawlspace %} • Vide sanitaire{% endif %}
+            </p>
+          </div>
+          {% if not b.is_active %}
+          <span class="rounded-full bg-stone-100 px-2.5 py-0.5 text-xs text-stone-500">Archivé</span>
+          {% endif %}
+        </div>
+
+        <div class="mt-4 border-t border-sand pt-3">
+          <p class="text-[11px] font-semibold uppercase tracking-wider text-stone-400">Espaces rattachés</p>
+          <ul class="mt-2 space-y-1.5 text-sm">
+            {% for s in b.spaces.all %}
+            <li class="flex items-center justify-between rounded-lg bg-ivory px-3 py-1.5">
+              <span class="font-medium text-graphite">{{ s.name }}</span>
+              <span class="text-xs text-stone-500">{{ s.get_space_type_display }}</span>
+            </li>
+            {% empty %}
+            <li class="text-xs text-stone-400">Aucun espace enregistré dans ce bâtiment.</li>
+            {% endfor %}
+          </ul>
+        </div>
+      </article>
+      {% empty %}
+      <div class="rounded-2xl border border-sand bg-white p-6 text-sm text-stone-500 md:col-span-2">
+        Aucun bâtiment encore enregistré. Ajoutez la résidence principale et les dépendances ci-dessous.
+      </div>
+      {% endfor %}
+    </div>
+
+    {% if exterior_spaces %}
+    <div class="rounded-2xl border border-sand bg-white p-5 shadow-sm">
+      <p class="text-xs font-semibold uppercase tracking-wider text-stone-400">Zones extérieures / Terrain</p>
+      <ul class="mt-3 grid gap-2 sm:grid-cols-2">
+        {% for s in exterior_spaces %}
+        <li class="flex items-center justify-between rounded-lg bg-ivory px-3 py-2 text-sm">
+          <span class="font-medium text-graphite">{{ s.name }}</span>
+          <span class="text-xs text-stone-500">{{ s.get_space_type_display }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+  </section>
+
+  {% if can_edit_property %}
+  <div class="grid gap-6 lg:grid-cols-2">
+    <!-- Ajout Bâtiment -->
+    <section class="rounded-2xl border border-sand bg-white p-6 shadow-sm">
+      <h3 class="text-base font-semibold text-graphite">Ajouter un bâtiment</h3>
+      <form
+        method="post"
+        action="{% url 'properties:building-add' property.id %}"
+        hx-post="{% url 'properties:building-add' property.id %}"
+        hx-target="#property-tab-panel"
+        hx-swap="innerHTML"
+        class="mt-4 space-y-3"
+      >
+        {% csrf_token %}
+        {% if building_form.non_field_errors %}
+        <div class="rounded-lg bg-red-50 p-3 text-xs text-red-700">{{ building_form.non_field_errors }}</div>
+        {% endif %}
+        {% for field in building_form %}
+        <div>
+          {% if field.field.widget.input_type == "checkbox" %}
+          <label class="inline-flex items-center gap-2 text-sm text-graphite">
+            {{ field }} <span>{{ field.label }}</span>
+          </label>
+          {% else %}
+          <label for="{{ field.id_for_label }}" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-stone-500">{{ field.label }}</label>
+          {{ field }}
+          {% endif %}
+          {% if field.errors %}<p class="mt-1 text-xs text-red-700">{{ field.errors|join:", " }}</p>{% endif %}
+        </div>
+        {% endfor %}
+        <button type="submit" class="rounded-lg bg-forest px-4 py-2 text-sm font-medium text-ivory hover:bg-forest-dark">
+          Ajouter le bâtiment
+        </button>
+      </form>
+    </section>
+
+    <!-- Ajout Espace -->
+    <section class="rounded-2xl border border-sand bg-white p-6 shadow-sm">
+      <h3 class="text-base font-semibold text-graphite">Ajouter un espace / une zone</h3>
+      <form
+        method="post"
+        action="{% url 'properties:space-add' property.id %}"
+        hx-post="{% url 'properties:space-add' property.id %}"
+        hx-target="#property-tab-panel"
+        hx-swap="innerHTML"
+        class="mt-4 space-y-3"
+      >
+        {% csrf_token %}
+        {% if space_form.non_field_errors %}
+        <div class="rounded-lg bg-red-50 p-3 text-xs text-red-700">{{ space_form.non_field_errors }}</div>
+        {% endif %}
+        {% for field in space_form %}
+        <div>
+          <label for="{{ field.id_for_label }}" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-stone-500">{{ field.label }}</label>
+          {{ field }}
+          {% if field.errors %}<p class="mt-1 text-xs text-red-700">{{ field.errors|join:", " }}</p>{% endif %}
+        </div>
+        {% endfor %}
+        <button type="submit" class="rounded-lg bg-forest px-4 py-2 text-sm font-medium text-ivory hover:bg-forest-dark">
+          Ajouter l'espace
+        </button>
+      </form>
+    </section>
+  </div>
+  {% endif %}
+</div>

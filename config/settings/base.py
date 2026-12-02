@@ -32,6 +32,7 @@ LOCAL_APPS = [
     "apps.core",
     "apps.accounts",
     "apps.properties",
+    "apps.timeline",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + LOCAL_APPS

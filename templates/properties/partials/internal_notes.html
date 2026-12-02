@@ -1,4 +1,36 @@
-<div>
-  <p class="text-xs font-semibold uppercase tracking-widest text-stone-500">Notes internes (Confidentiel Artefact)</p>
-  <p class="mt-2 text-sm text-graphite">{{ property.internal_notes|default:"Aucune note interne saisie." }}</p>
+<div class="space-y-4 rounded-2xl border-l-4 border-graphite bg-white p-6 shadow-sm">
+  {% if feedback_message %}
+  <div class="rounded-xl border border-forest/25 bg-forest/5 px-4 py-3 text-sm font-medium text-forest">
+    {{ feedback_message }}
+  </div>
+  {% endif %}
+
+  <div>
+    <p class="text-xs font-semibold uppercase tracking-widest text-stone-500">🔒 Confidentiel Artefact</p>
+    <h2 class="mt-1 text-lg font-semibold text-graphite">Notes internes</h2>
+    <p class="mt-1 text-xs text-stone-500">
+      Jamais visibles par le propriétaire ni par les fournisseurs (vérifié côté serveur).
+    </p>
+  </div>
+
+  <p class="rounded-xl bg-ivory p-4 text-sm text-graphite">{{ property.internal_notes|default:"Aucune note interne saisie." }}</p>
+
+  {% if internal_notes_form %}
+  <form
+    method="post"
+    action="{% url 'properties:internal-notes' property.id %}"
+    hx-post="{% url 'properties:internal-notes' property.id %}"
+    hx-target="#property-tab-panel"
+    hx-swap="innerHTML"
+    class="space-y-3"
+  >
+    {% csrf_token %}
+    <div>
+      {{ internal_notes_form.internal_notes }}
+    </div>
+    <button type="submit" class="rounded-lg bg-graphite px-4 py-2 text-sm font-medium text-ivory transition hover:bg-forest">
+      Enregistrer les notes internes
+    </button>
+  </form>
+  {% endif %}
 </div>
