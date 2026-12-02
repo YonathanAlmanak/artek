@@ -10,3 +10,5 @@ static/css/app.css
 htmlcov/
 .coverage
 artec-docs.zip
+.artec-runtime/
+.artec-media-storage/

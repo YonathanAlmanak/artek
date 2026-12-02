@@ -144,30 +144,29 @@ def _matches_magic_bytes(mime_type: str, data: bytes) -> bool:
     return False
 
 
-def _validate_media_payload(
+def _validate_media_metadata(
     *,
     media_kind: str,
     mime_type: str,
-    content_bytes: bytes,
+    file_size_bytes: int,
 ) -> tuple[str, str]:
     """
-    Valide media_kind, taille non nulle et bornée, liste blanche MIME et magic bytes.
+    Valide media_kind, taille positive et bornée, et liste blanche MIME (réutilisé par 3.3A et 3.3B).
     Retourne (normalized_mime, safe_extension).
     """
     if media_kind not in ALLOWED_MIME_EXTENSIONS_BY_KIND:
         raise ValidationError({"media_kind": f"Type de média non pris en charge : {media_kind!r}."})
 
-    if not isinstance(content_bytes, (bytes, bytearray)) or len(content_bytes) == 0:
-        raise ValidationError({"content_bytes": "Le fichier média ne peut pas être vide."})
+    if not isinstance(file_size_bytes, int) or isinstance(file_size_bytes, bool) or file_size_bytes <= 0:
+        raise ValidationError({"file_size_bytes": "Le fichier média ne peut pas être vide."})
 
-    raw_bytes = bytes(content_bytes)
     max_size = MAX_FILE_SIZE_BY_MEDIA_KIND[media_kind]
-    if len(raw_bytes) > max_size:
+    if file_size_bytes > max_size:
         raise ValidationError(
             {
-                "content_bytes": (
+                "file_size_bytes": (
                     f"Taille maximale dépassée pour {media_kind} "
-                    f"({len(raw_bytes)} > {max_size} octets)."
+                    f"({file_size_bytes} > {max_size} octets)."
                 )
             }
         )
@@ -179,6 +178,29 @@ def _validate_media_payload(
             {"mime_type": f"Type MIME interdit ou incompatible avec {media_kind} : {normalized_mime!r}."}
         )
 
+    return normalized_mime, allowed_mimes[normalized_mime]
+
+
+def _validate_media_payload(
+    *,
+    media_kind: str,
+    mime_type: str,
+    content_bytes: bytes,
+) -> tuple[str, str]:
+    """
+    Valide media_kind, taille non nulle et bornée, liste blanche MIME et magic bytes.
+    Retourne (normalized_mime, safe_extension).
+    """
+    if not isinstance(content_bytes, (bytes, bytearray)) or len(content_bytes) == 0:
+        raise ValidationError({"content_bytes": "Le fichier média ne peut pas être vide."})
+
+    raw_bytes = bytes(content_bytes)
+    normalized_mime, safe_ext = _validate_media_metadata(
+        media_kind=media_kind,
+        mime_type=mime_type,
+        file_size_bytes=len(raw_bytes),
+    )
+
     if not _matches_magic_bytes(normalized_mime, raw_bytes):
         raise ValidationError(
             {
@@ -188,7 +210,7 @@ def _validate_media_payload(
             }
         )
 
-    return normalized_mime, allowed_mimes[normalized_mime]
+    return normalized_mime, safe_ext
 
 
 def _derive_capture_status(capture: Capture) -> str:

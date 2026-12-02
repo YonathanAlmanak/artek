@@ -40,6 +40,16 @@ class MediaStorageBackend(Protocol):
 
     def stage_bytes(self, staging_key: str, data: bytes) -> StoredBlobInfo: ...
 
+    def staged_size(self, staging_key: str) -> int: ...
+
+    def truncate_staged(self, staging_key: str, size: int) -> int: ...
+
+    def read_staged_slice(self, staging_key: str, *, offset: int, length: int) -> bytes: ...
+
+    def append_staged_chunk(self, staging_key: str, *, offset: int, chunk: bytes) -> int: ...
+
+    def hash_and_measure_staged(self, staging_key: str) -> tuple[str, int]: ...
+
     def promote_staged(self, staging_key: str, final_storage_key: str) -> StoredBlobInfo: ...
 
     def cleanup_staged(self, staging_key: str) -> bool: ...
@@ -130,6 +140,104 @@ class LocalFilesystemMediaStorage:
             sha256=sha256_hex,
             file_size_bytes=total_bytes,
         )
+
+    def staged_size(self, staging_key: str) -> int:
+        """Retourne la taille courante en octets d'un fichier dans .staging (0 si absent)."""
+        staged_path = self._resolve_staged_path(staging_key)
+        if not staged_path.is_file():
+            return 0
+        return staged_path.stat().st_size
+
+    def truncate_staged(self, staging_key: str, size: int) -> int:
+        """Réconcilie la taille d'un fichier .staging (ex. troncature d'octets non commités après crash)."""
+        if size < 0:
+            raise MediaStorageError(f"Taille de troncature invalide : {size}")
+        staged_path = self._resolve_staged_path(staging_key)
+        if not staged_path.is_file():
+            return 0
+        current = staged_path.stat().st_size
+        if size >= current:
+            return current
+        try:
+            with staged_path.open("r+b") as fh:
+                fh.truncate(size)
+                fh.flush()
+                os.fsync(fh.fileno())
+        except OSError as exc:
+            raise MediaStorageError(
+                f"Échec de troncature en staging ({staging_key}) : {exc}"
+            ) from exc
+        return size
+
+    def read_staged_slice(self, staging_key: str, *, offset: int, length: int) -> bytes:
+        """Lit une tranche [offset, offset + length) dans .staging sans charger le fichier complet."""
+        if offset < 0 or length < 0:
+            raise MediaStorageError("offset et length doivent être positifs ou nuls.")
+        staged_path = self._resolve_staged_path(staging_key)
+        if not staged_path.is_file():
+            raise MediaStorageError(f"Fichier temporaire introuvable en staging : {staging_key!r}")
+        try:
+            with staged_path.open("rb") as fh:
+                fh.seek(offset)
+                return fh.read(length)
+        except OSError as exc:
+            raise MediaStorageError(
+                f"Échec de lecture en staging ({staging_key}) : {exc}"
+            ) from exc
+
+    def append_staged_chunk(self, staging_key: str, *, offset: int, chunk: bytes) -> int:
+        """
+        Écrit un bloc binaire à l'offset exact dans .staging avec fsync.
+        En cas d'octets fantômes au-delà d'offset (crash disque antérieur), tronque d'abord à offset.
+        """
+        if offset < 0:
+            raise MediaStorageError(f"Offset invalide : {offset}")
+        if not isinstance(chunk, (bytes, bytearray)) or len(chunk) == 0:
+            raise MediaStorageError("Un bloc binaire ne peut pas être vide.")
+
+        staged_path = self._resolve_staged_path(staging_key)
+        staged_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            if not staged_path.exists():
+                if offset != 0:
+                    raise MediaStorageError(
+                        f"Offset initial incohérent sur fichier staging inexistant : {offset}"
+                    )
+                with staged_path.open("wb") as fh:
+                    fh.write(chunk)
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                return len(chunk)
+
+            current_size = staged_path.stat().st_size
+            if current_size < offset:
+                raise MediaStorageError(
+                    f"Trou d'offset détecté en staging ({current_size} < {offset})."
+                )
+            with staged_path.open("r+b") as fh:
+                if current_size > offset:
+                    fh.truncate(offset)
+                fh.seek(offset)
+                fh.write(chunk)
+                fh.flush()
+                os.fsync(fh.fileno())
+            return offset + len(chunk)
+        except OSError as exc:
+            raise MediaStorageError(
+                f"Échec d'écriture de bloc en staging ({staging_key}) : {exc}"
+            ) from exc
+
+    def hash_and_measure_staged(self, staging_key: str) -> tuple[str, int]:
+        """Calcule SHA-256 et taille réelle en streaming (64 Kio) d'un fichier dans .staging."""
+        staged_path = self._resolve_staged_path(staging_key)
+        if not staged_path.is_file():
+            raise MediaStorageError(f"Fichier temporaire introuvable en staging : {staging_key!r}")
+        try:
+            return _hash_and_measure_file(staged_path)
+        except OSError as exc:
+            raise MediaStorageError(
+                f"Échec de lecture/hash en staging ({staging_key}) : {exc}"
+            ) from exc
 
     def promote_staged(self, staging_key: str, final_storage_key: str) -> StoredBlobInfo:
         """
@@ -233,3 +341,10 @@ class LocalFilesystemMediaStorage:
     def delete_key(self, storage_key: str) -> None:
         final_path = self._resolve_final_path(storage_key)
         final_path.unlink(missing_ok=True)
+
+
+def get_media_storage() -> MediaStorageBackend:
+    """Retourne le backend de stockage média configuré dans les paramètres Django."""
+    from django.conf import settings
+
+    return LocalFilesystemMediaStorage(settings.ARTEC_MEDIA_STORAGE_ROOT)

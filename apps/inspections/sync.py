@@ -37,6 +37,7 @@ from apps.core.models import VisibilityLevel
 from apps.inspections.models import (
     InspectionPoint,
     InspectionTemplate,
+    MediaAsset,
     Observation,
     SyncConflictError,
     SyncEntityType,
@@ -229,6 +230,12 @@ def _resolve_existing_operation_receipt(
         obj = Visit.objects.filter(pk=receipt.target_object_id).first()
     elif expected_entity_type == SyncEntityType.OBSERVATION:
         obj = Observation.objects.filter(pk=receipt.target_object_id).first()
+    elif expected_entity_type in {
+        SyncEntityType.MEDIA_PHOTO,
+        SyncEntityType.MEDIA_AUDIO,
+        SyncEntityType.MEDIA_VIDEO,
+    }:
+        obj = MediaAsset.objects.filter(pk=receipt.target_object_id).first()
 
     return SyncResult(
         status=SyncOutcome.IDEMPOTENT_REPLAY,

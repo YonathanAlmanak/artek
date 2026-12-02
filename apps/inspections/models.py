@@ -1400,3 +1400,207 @@ class MediaAsset(TimeStampedModel):
             return super().delete()
         finally:
             self._authorized_controlled_delete = False
+
+
+class MediaUploadSessionStatus(models.TextChoices):
+    INITIATED = "INITIATED", "Initialisée"
+    UPLOADING = "UPLOADING", "Transfert en cours"
+    COMPLETED = "COMPLETED", "Finalisée et vérifiée"
+    FAILED = "FAILED", "Échouée"
+    EXPIRED = "EXPIRED", "Expirée"
+    ABORTED = "ABORTED", "Annulée"
+
+
+class MediaUploadSession(TimeStampedModel):
+    """
+    Session de téléversement binaire résumable en 3 phases (Sous-cycle 3.3B).
+
+    - Suit l'offset exact reçu (bytes_received), la clé temporaire .staging et le SHA-256 attendu.
+    - Une seule session active (INITIATED ou UPLOADING) par MediaAsset (contrainte unique partielle).
+    - Toutes les relations métier utilisent on_delete=PROTECT.
+    """
+
+    property = models.ForeignKey(
+        "properties.Property",
+        on_delete=models.PROTECT,
+        related_name="media_upload_sessions",
+        verbose_name="Propriété",
+    )
+    capture = models.ForeignKey(
+        Capture,
+        on_delete=models.PROTECT,
+        related_name="media_upload_sessions",
+        verbose_name="Capture",
+    )
+    media_asset = models.ForeignKey(
+        MediaAsset,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="upload_sessions",
+        verbose_name="Actif multimédia",
+    )
+    initiated_by = models.ForeignKey(
+        "accounts.User",
+        on_delete=models.PROTECT,
+        related_name="media_upload_sessions",
+        verbose_name="Initié par",
+    )
+    status = models.CharField(
+        max_length=20,
+        choices=MediaUploadSessionStatus.choices,
+        default=MediaUploadSessionStatus.INITIATED,
+        verbose_name="Statut de session",
+    )
+    init_operation_id = models.UUIDField(
+        unique=True,
+        verbose_name="ID d'opération d'initialisation",
+    )
+    finalize_operation_id = models.UUIDField(
+        null=True,
+        blank=True,
+        unique=True,
+        verbose_name="ID d'opération de finalisation",
+    )
+    client_sync_id = models.UUIDField(
+        null=True,
+        blank=True,
+        verbose_name="ID synchro média client",
+    )
+    expected_size_bytes = models.PositiveBigIntegerField(verbose_name="Taille attendue (octets)")
+    expected_sha256 = models.CharField(max_length=64, verbose_name="SHA-256 attendu")
+    chunk_size_bytes = models.PositiveIntegerField(
+        default=1024 * 1024, verbose_name="Taille maximale de bloc (octets)"
+    )
+    bytes_received = models.PositiveBigIntegerField(default=0, verbose_name="Octets reçus")
+    chunks_received = models.PositiveIntegerField(default=0, verbose_name="Blocs reçus")
+    staging_key = models.CharField(
+        max_length=255,
+        unique=True,
+        verbose_name="Clé temporaire en zone .staging",
+    )
+    expires_at = models.DateTimeField(verbose_name="Expire le")
+    completed_at = models.DateTimeField(null=True, blank=True, verbose_name="Finalisée le")
+    failure_code = models.CharField(
+        max_length=64, blank=True, default="", verbose_name="Code d'échec"
+    )
+    failure_reason = models.CharField(
+        max_length=255, blank=True, default="", verbose_name="Motif d'échec"
+    )
+    client_captured_at = models.DateTimeField(
+        null=True, blank=True, verbose_name="Horodatage capture client"
+    )
+    clock_skew_seconds = models.FloatField(
+        null=True, blank=True, verbose_name="Écart horloge serveur-client (s)"
+    )
+
+    class Meta:
+        verbose_name = "Session de téléversement média"
+        verbose_name_plural = "Sessions de téléversement média"
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(
+                fields=["property", "status", "expires_at"],
+                name="mus_prop_status_exp_idx",
+            ),
+            models.Index(
+                fields=["client_sync_id", "status"],
+                condition=Q(client_sync_id__isnull=False),
+                name="mus_client_sync_status_idx",
+            ),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["media_asset"],
+                condition=Q(
+                    media_asset__isnull=False,
+                    status__in=[
+                        MediaUploadSessionStatus.INITIATED,
+                        MediaUploadSessionStatus.UPLOADING,
+                    ],
+                ),
+                name="uniq_active_upload_session_per_media",
+            ),
+            models.CheckConstraint(
+                condition=Q(expected_size_bytes__gt=0),
+                name="mus_expected_size_gt_0",
+            ),
+            models.CheckConstraint(
+                condition=Q(chunk_size_bytes__gt=0),
+                name="mus_chunk_size_gt_0",
+            ),
+            models.CheckConstraint(
+                condition=Q(bytes_received__lte=models.F("expected_size_bytes")),
+                name="mus_bytes_lte_expected",
+            ),
+            models.CheckConstraint(
+                condition=Q(expected_sha256__regex=r"^[0-9a-f]{64}$"),
+                name="mus_expected_sha256_hex64",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return (
+            f"MediaUploadSession [{self.status}] {self.id} "
+            f"({self.bytes_received}/{self.expected_size_bytes} o)"
+        )
+
+    def validate_integrity(self) -> None:
+        errors: dict[str, list[str]] = {}
+
+        if self.capture_id is not None and self.capture.property_id != self.property_id:
+            errors.setdefault("capture", []).append(
+                "La capture de la session n'appartient pas à cette propriété."
+            )
+        if self.media_asset_id is not None:
+            if self.media_asset.property_id != self.property_id:
+                errors.setdefault("media_asset", []).append(
+                    "Le média de la session n'appartient pas à cette propriété."
+                )
+            if self.capture_id is not None and self.media_asset.capture_id != self.capture_id:
+                errors.setdefault("media_asset", []).append(
+                    "Le média de la session n'appartient pas à la capture indiquée."
+                )
+        if self.expected_size_bytes is None or self.expected_size_bytes <= 0:
+            errors.setdefault("expected_size_bytes", []).append(
+                "La taille attendue doit être strictement positive."
+            )
+        if self.bytes_received is not None and self.expected_size_bytes is not None:
+            if self.bytes_received > self.expected_size_bytes:
+                errors.setdefault("bytes_received", []).append(
+                    "bytes_received ne peut pas dépasser expected_size_bytes."
+                )
+        if not self.expected_sha256 or len(self.expected_sha256) != 64:
+            errors.setdefault("expected_sha256", []).append(
+                "expected_sha256 doit être une empreinte hexadécimale de 64 caractères."
+            )
+
+        if self.status in {
+            MediaUploadSessionStatus.INITIATED,
+            MediaUploadSessionStatus.UPLOADING,
+        }:
+            if self.media_asset_id is None:
+                errors.setdefault("media_asset", []).append(
+                    "Une session de téléversement active doit référencer un MediaAsset."
+                )
+            if self.capture_id is not None and self.capture.visit_id is not None:
+                visit_status = (
+                    Visit.objects.filter(pk=self.capture.visit_id)
+                    .values_list("status", flat=True)
+                    .first()
+                )
+                if visit_status in {VisitStatus.VALIDATED_SHARED, VisitStatus.ARCHIVED}:
+                    errors.setdefault("capture", []).append(
+                        "Impossible d'ouvrir ou de poursuivre un téléversement sur une visite validée ou archivée."
+                    )
+
+        if errors:
+            raise ValidationError(errors)
+
+    def clean(self) -> None:
+        super().clean()
+        self.validate_integrity()
+
+    def save(self, *args, **kwargs):
+        self.validate_integrity()
+        return super().save(*args, **kwargs)

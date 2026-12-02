@@ -7,6 +7,7 @@ from apps.inspections.models import (
     InspectionPoint,
     InspectionTemplate,
     MediaAsset,
+    MediaUploadSession,
     Observation,
     SyncOperationReceipt,
     Visit,
@@ -194,3 +195,37 @@ class MediaAssetAdmin(admin.ModelAdmin):
     def has_delete_permission(self, request, obj=None):
         """La suppression d'un MediaAsset passe exclusivement par delete_media_asset()."""
         return False
+
+
+@admin.register(MediaUploadSession)
+class MediaUploadSessionAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "property",
+        "media_asset",
+        "status",
+        "bytes_received",
+        "expected_size_bytes",
+        "chunks_received",
+        "expires_at",
+    )
+    list_filter = ("status",)
+    search_fields = ("id", "staging_key", "expected_sha256", "property__reference_code")
+    readonly_fields = (
+        "init_operation_id",
+        "finalize_operation_id",
+        "client_sync_id",
+        "expected_size_bytes",
+        "expected_sha256",
+        "chunk_size_bytes",
+        "bytes_received",
+        "chunks_received",
+        "staging_key",
+        "completed_at",
+        "failure_code",
+        "failure_reason",
+        "client_captured_at",
+        "clock_skew_seconds",
+        "created_at",
+        "updated_at",
+    )
